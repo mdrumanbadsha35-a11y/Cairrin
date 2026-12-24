@@ -11,11 +11,6 @@ use parking_lot::Mutex;
 
 use crate::t;
 
-/// Whether the switch is shown in Settings: not before a feature uses the helper (an on switch that unlocks nothing would only
-/// ask for administrator rights for nothing). Debug builds show it all the same, for trying the set-up itself. True since Disk usage
-/// reads a hard disk's file table through the helper (#1155).
-pub const OFFERED: bool = true;
-
 /// Whether the helper's task is there for this user.
 pub static ON: AtomicBool = AtomicBool::new(false);
 
@@ -54,6 +49,18 @@ pub fn check_version() {
         Ok(Some(_)) => OUTDATED.store(false, Ordering::Relaxed),
         Err(e) => log::info!("admin helper: no answer to the version question ({e:?})"),
     }
+}
+
+/// The helper program that comes with this copy, beside it.
+fn helper_beside() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok()?.parent().map(|d| d.join(rf_elevate::EXE_NAME)).filter(|p| p.is_file())
+}
+
+/// Whether the switch is shown: where it can be turned, or is on already. WHY: a copy without the helper program showed a switch that
+/// went back to Off at each click, with the reason in small print under it. Looked up once: Settings draws this often.
+pub fn offered() -> bool {
+    static BESIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    ON.load(Ordering::Relaxed) || *BESIDE.get_or_init(|| helper_beside().is_some())
 }
 
 /// Reads whether the switch is on (off the interface's thread: it asks the task service).
@@ -98,10 +105,7 @@ fn words(o: Outcome) -> SharedString {
 /// The blocking part of a turn: Windows' prompt, the helper's set-up or removal, then a question to the helper.
 fn turn(on: bool) -> Outcome {
     let Some(sid) = rf_elevate::win::user_sid() else { return Outcome::Failed };
-    let Some(helper) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(rf_elevate::EXE_NAME))).filter(|p| p.is_file())
-    else {
-        return Outcome::Missing;
-    };
+    let Some(helper) = helper_beside() else { return Outcome::Missing };
     let args = format!("{} --user {sid}", if on { "install" } else { "uninstall" });
     match rf_elevate::win::run_elevated(&helper, &args) {
         rf_elevate::win::PromptResult::Declined => return Outcome::Declined,

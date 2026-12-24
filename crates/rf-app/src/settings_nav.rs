@@ -1,10 +1,12 @@
-//! Where a setting lives in Settings: twelve categories in the list on the left, each with its sub-pages (Windows 11's Settings: a
+//! Where a setting lives in Settings: seven categories in the list on the left, each with its sub-pages (Windows 11's Settings: a
 //! category is a list of cards, a card opens a sub-page, a path on top). Pure data and the rules on it; `settings_view` draws it.
 //!
 //! WHY (2026-12-07): seventeen flat pages of about 290 settings, five of them very long. People looked for a setting where it was
 //! not: Create shortcut under the context menu while its switch "every command" was under General (Discord, Dugl: "There're so many
 //! settings I sometimes get lost"), "Side islands as tall as the Dock" switched on to make the dock bigger on 4K, where "Dock size"
 //! was meant (Discord, tokume_). Design: notes/design/2026-12-07-ayarlar-alt-sayfalar.md.
+//!
+//! Seven since Cairrin: of the twelve before, five held one to three sub-pages and were a list of their own to read through.
 //!
 //! The names are the Turkish source texts, translated where they are drawn (`crate::i18n::t`), as the old page list was.
 
@@ -16,14 +18,9 @@ use crate::settings_view::Page;
 pub enum Cat {
     General,
     Appearance,
-    Tabs,
     Files,
-    ContextMenu,
-    Input,
+    Menus,
     Search,
-    Shell,
-    Look,
-    Addons,
     Advanced,
     About,
 }
@@ -34,7 +31,6 @@ pub enum Sub {
     GeneralStartup,
     GeneralOps,
     GeneralBackup,
-    GeneralSeasonal,
     AppearanceTheme,
     AppearanceWindow,
     AppearanceBars,
@@ -69,22 +65,16 @@ pub enum Sub {
     Admin,
     Developer,
     Diagnostics,
-    Speed,
     About,
 }
 
 /// The categories, in the order of the list: icon and name.
-pub const CATS: [(Cat, L, &str); 12] = [
+pub const CATS: [(Cat, L, &str); 7] = [
     (Cat::General, L::Settings, "Genel"),
     (Cat::Appearance, L::Palette, "Görünüm"),
-    (Cat::Tabs, L::PanelTop, "Sekmeler"),
     (Cat::Files, L::Folder, "Dosyalar"),
-    (Cat::ContextMenu, L::Menu, "Sağ tık menüsü"),
-    (Cat::Input, L::Keyboard, "Klavye ve fare"),
-    (Cat::Search, L::Search, "Arama"),
-    (Cat::Shell, L::AppWindow, "Windows ile bütünleşme"),
-    (Cat::Look, L::Eye, "DirectLook"),
-    (Cat::Addons, L::Package, "Eklentiler"),
+    (Cat::Menus, L::Keyboard, "Menüler ve kısayollar"),
+    (Cat::Search, L::Search, "Arama ve önizleme"),
     (Cat::Advanced, L::Wrench, "Gelişmiş"),
     (Cat::About, L::Info, "Hakkında"),
 ];
@@ -113,19 +103,19 @@ const fn s(sub: Sub, cat: Cat, icon: L, name: &'static str, blurb: &'static str,
 }
 
 /// Every sub-page, in the order of its category's cards.
-pub static SUBS: [SubInfo; 41] = [
+pub static SUBS: [SubInfo; 39] = [
     s(Sub::GeneralLanguage, Cat::General, L::Languages, "Dil ve bölge", "Arayüzün dili, tarih ve boyut biçimi", true),
     s(Sub::GeneralStartup, Cat::General, L::Power, "Başlangıç", "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma", true),
     s(Sub::GeneralOps, Cat::General, L::ListChecks, "İşlemler ve bildirimler", "Kopyalama ilerlemesi, bitince bildirim ve ses", true),
+    s(Sub::Integration, Cat::General, L::AppWindow, "Windows ile bütünleşme", "Varsayılan dosya yöneticisi, Aç / Kaydet", true),
     s(Sub::GeneralBackup, Cat::General, L::Archive, "Ayarları yedekle", "Ayarları dışa ve içe aktarma, ayar dosyası", true),
-    s(Sub::GeneralSeasonal, Cat::General, L::Snowflake, "Sezonsal", "Yılbaşı gibi dönemlerin süsleri", true),
     s(Sub::AppearanceTheme, Cat::Appearance, L::Palette, "Tema ve renkler", "Açık ve koyu tema, arka plan, simge teması, yazı tipi", true),
     s(Sub::AppearanceWindow, Cat::Appearance, L::AppWindow, "Pencere", "Animasyonlar, menüler, Dosya Gezgini görünümü, durum çubuğu", true),
     s(Sub::AppearanceBars, Cat::Appearance, L::PanelTop, "Araç ve adres çubuğu", "Araç çubuğunun düğmeleri ve sırası, adres çubuğu", true),
     s(Sub::AppearanceSidebar, Cat::Appearance, L::PanelLeft, "Kenar çubuğu", "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu", true),
     s(Sub::AppearanceHome, Cat::Appearance, L::House, "Ana Sayfa", "Ana Sayfa'nın bölümleri", true),
-    s(Sub::Tabs, Cat::Tabs, L::PanelTop, "Sekmeler", "Yeni sekme, son sekme kapanınca, sekme görünümü", true),
-    s(Sub::TwinPane, Cat::Tabs, L::Columns2, "Çift bölme", "İki bölme, yönü ve kapanınca ne olacağı", true),
+    s(Sub::Tabs, Cat::Appearance, L::PanelTop, "Sekmeler", "Yeni sekme, son sekme kapanınca, sekme görünümü", true),
+    s(Sub::TwinPane, Cat::Appearance, L::Columns2, "Çift bölme", "İki bölme, yönü ve kapanınca ne olacağı", true),
     s(Sub::FilesView, Cat::Files, L::Folder, "Görüntüleme", "Gizli öğeler, uzantılar, küçük resimler", true),
     s(Sub::FilesLayout, Cat::Files, L::LayoutGrid, "Düzen ve sıralama", "Varsayılan düzen, sıralama, gruplama, sütunlar", true),
     s(Sub::FilesBehaviour, Cat::Files, L::MousePointerClick, "Davranış", "Tek tıklama, klasörde yazmak, seçim", true),
@@ -133,27 +123,25 @@ pub static SUBS: [SubInfo; 41] = [
     s(Sub::FilesCopy, Cat::Files, L::Copy, "Kopyalama ve taşıma", "Sürükle-bırak, kopyalama hızı ve doğrulama", true),
     s(Sub::FilesArchives, Cat::Files, L::FileArchive, "Arşivler", "Arşivleri açma, sıkıştırma ve çıkarma", true),
     s(Sub::FilesSizes, Cat::Files, L::HardDrive, "Klasör boyutları", "Klasörlerin toplam boyutu, ağ sürücüleri, Everything", true),
-    s(Sub::FilesPreview, Cat::Files, L::PanelRight, "Önizleme paneli", "Yeri ve gösterdiği bilgiler", true),
     s(Sub::Tags, Cat::Files, L::Tag, "Etiketler", "Etiketlerin adları ve renkleri", true),
-    s(Sub::Aliases, Cat::Files, L::Bookmark, "Takma adlar", "Klasörlere kısa adlar", true),
     s(Sub::FileTypes, Cat::Files, L::FileType, "Dosya türleri", "Hangi dosyanın hangi programla açılacağı", true),
-    s(Sub::ContextMenu, Cat::ContextMenu, L::Menu, "Sağ tık menüsü", "Menüdeki komutlar ve menünün davranışı", true),
-    s(Sub::Shortcuts, Cat::Input, L::Keyboard, "Kısayollar", "Klavye kısayolları, komut paleti", true),
-    s(Sub::Scrolling, Cat::Input, L::Mouse, "Kaydırma ve fare", "Akıcı kaydırma", true),
-    s(Sub::HyperSearch, Cat::Search, L::Search, "HyperSearch", "Her yerden arama: kısayolu, web araması, yer imleri", true),
+    s(Sub::ContextMenu, Cat::Menus, L::Menu, "Sağ tık menüsü", "Menüdeki komutlar ve menünün davranışı", true),
+    s(Sub::Shortcuts, Cat::Menus, L::Keyboard, "Kısayollar", "Klavye kısayolları, komut paleti", true),
+    s(Sub::Scrolling, Cat::Menus, L::Mouse, "Kaydırma ve fare", "Akıcı kaydırma", true),
     s(Sub::FileSearch, Cat::Search, L::FileSearch, "Dosya arama ve dizin", "Klasörlerde arama, hızlı arama dizini", true),
-    s(Sub::Integration, Cat::Shell, L::AppWindow, "Windows ile bütünleşme", "Varsayılan dosya yöneticisi, Aç / Kaydet", true),
-    s(Sub::LookWindow, Cat::Look, L::Eye, "Pencere", "DirectLook'u açma, penceresi ve davranışı", true),
-    s(Sub::LookContent, Cat::Look, L::FileText, "İçerik", "Resim zemini, videolar, metin", true),
-    s(Sub::LookTypes, Cat::Look, L::FileType, "Önizlenecek dosyalar", "Hangi dosyaların önizleneceği", true),
-    s(Sub::Addons, Cat::Addons, L::Package, "Eklenti mağazası", "Eklentileri ve temaları kurma, kaldırma", true),
-    s(Sub::Ferry, Cat::Addons, L::Send, "Ferry", "Yakındaki cihazlara dosya gönderme", true),
-    s(Sub::Organizer, Cat::Addons, L::WandSparkles, "Dosya düzenleyici", "Klasörleri kurallarla düzenleme", true),
+    s(Sub::HyperSearch, Cat::Search, L::Search, "HyperSearch", "Her yerden arama: kısayolu, web araması, yer imleri", true),
+    s(Sub::FilesPreview, Cat::Search, L::PanelRight, "Önizleme paneli", "Yeri ve gösterdiği bilgiler", true),
+    s(Sub::LookWindow, Cat::Search, L::Eye, "DirectLook", "DirectLook'u açma, penceresi ve davranışı", true),
+    s(Sub::LookContent, Cat::Search, L::FileText, "DirectLook içeriği", "Resim zemini, videolar, metin", true),
+    s(Sub::LookTypes, Cat::Search, L::FileType, "Önizlenecek dosyalar", "Hangi dosyaların önizleneceği", true),
+    s(Sub::Addons, Cat::Advanced, L::Package, "Eklenti mağazası", "Eklentileri ve temaları kurma, kaldırma", true),
+    s(Sub::Ferry, Cat::Advanced, L::Send, "Ferry", "Yakındaki cihazlara dosya gönderme", true),
+    s(Sub::Organizer, Cat::Advanced, L::WandSparkles, "Dosya düzenleyici", "Klasörleri kurallarla düzenleme", true),
+    s(Sub::Aliases, Cat::Advanced, L::Bookmark, "Takma adlar", "Klasörlere kısa adlar", true),
     s(Sub::Performance, Cat::Advanced, L::Gauge, "Performans", "Performans bilgisi", true),
     s(Sub::Admin, Cat::Advanced, L::ShieldCheck, "Yönetici izinleri", "Yönetici izni gereken özellikler", true),
     s(Sub::Developer, Cat::Advanced, L::Code, "Geliştirici", "Düzenleyici, Git durumu", true),
     s(Sub::Diagnostics, Cat::Advanced, L::FileText, "Tanılama", "Günlük dosyası, önbellek, betikler", true),
-    s(Sub::Speed, Cat::Advanced, L::Gauge, "Hız testi", "Cairrin'in hızını bu bilgisayarda ölçme", true),
     s(Sub::About, Cat::About, L::Info, "Hakkında", "Sürüm, güncellemeler, lisanslar", true),
 ];
 
@@ -208,7 +196,6 @@ pub fn from_old(page: Page) -> Place {
         Page::Search => Sub::HyperSearch,
         Page::Addons => Sub::Addons,
         Page::Advanced => Sub::Performance,
-        Page::Speed => Sub::Speed,
         Page::Organizer => Sub::Organizer,
         Page::About => Sub::About,
     })
@@ -222,9 +209,20 @@ pub fn place_from_arg(name: &str) -> Place {
         if let Some(i) = SUBS.iter().find(|i| arg_of(i.sub) == sub && arg_of_cat(i.cat) == cat) {
             return Place::sub(i.sub);
         }
+        // (a category that has gone, or a sub-page that has moved to another: found by the sub-page's own name)
+        if (cat, sub) == ("directlook", "files") {
+            return Place::sub(Sub::LookTypes);
+        }
+        if let Some(i) = SUBS.iter().find(|i| arg_of(i.sub) == sub) {
+            return Place::sub(i.sub);
+        }
     }
     match name.as_str() {
-        "speed" => Place::sub(Sub::Speed),
+        // (the categories there were before there were seven)
+        "tabs" => Place::sub(Sub::Tabs),
+        "contextmenu" => Place::sub(Sub::ContextMenu),
+        "input" => Place::sub(Sub::Shortcuts),
+        "shell" => Place::sub(Sub::Integration),
         "general" => Place::cat(Cat::General),
         "appearance" => Place::cat(Cat::Appearance),
         "filetypes" => Place::sub(Sub::FileTypes),
@@ -244,14 +242,9 @@ pub fn arg_of_cat(cat: Cat) -> &'static str {
     match cat {
         Cat::General => "general",
         Cat::Appearance => "appearance",
-        Cat::Tabs => "tabs",
         Cat::Files => "files",
-        Cat::ContextMenu => "contextmenu",
-        Cat::Input => "input",
+        Cat::Menus => "menus",
         Cat::Search => "search",
-        Cat::Shell => "shell",
-        Cat::Look => "directlook",
-        Cat::Addons => "addons",
         Cat::Advanced => "advanced",
         Cat::About => "about",
     }
@@ -264,7 +257,6 @@ pub fn arg_of(sub: Sub) -> &'static str {
         Sub::GeneralStartup => "startup",
         Sub::GeneralOps => "operations",
         Sub::GeneralBackup => "backup",
-        Sub::GeneralSeasonal => "seasonal",
         Sub::AppearanceTheme => "theme",
         Sub::AppearanceWindow => "window",
         Sub::AppearanceBars => "bars",
@@ -289,9 +281,9 @@ pub fn arg_of(sub: Sub) -> &'static str {
         Sub::HyperSearch => "hypersearch",
         Sub::FileSearch => "files",
         Sub::Integration => "integration",
-        Sub::LookWindow => "window",
+        Sub::LookWindow => "directlook",
         Sub::LookContent => "content",
-        Sub::LookTypes => "files",
+        Sub::LookTypes => "looktypes",
         Sub::Addons => "addons",
         Sub::Ferry => "ferry",
         Sub::Organizer => "organizer",
@@ -299,7 +291,6 @@ pub fn arg_of(sub: Sub) -> &'static str {
         Sub::Admin => "admin",
         Sub::Developer => "developer",
         Sub::Diagnostics => "diagnostics",
-        Sub::Speed => "speed",
         Sub::About => "about",
     }
 }
@@ -319,7 +310,7 @@ mod tests {
         }
         // every category has at least one sub-page that is ready (else it would be an empty entry in the list)
         for (cat, _, _) in CATS {
-            assert!(!subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu), "{cat:?} has nothing ready");
+            assert!(!subs(cat).is_empty(), "{cat:?} has nothing ready");
         }
     }
 
@@ -336,7 +327,6 @@ mod tests {
     fn old_settings_arguments_still_open_the_same_place() {
         // the names `--settings=` took before the categories, and the page each opened then
         for (arg, page) in [
-            ("speed", Page::Speed),
             ("filetypes", Page::FileTypes),
             ("hypersearch", Page::Search),
             ("addons", Page::Addons),
@@ -352,7 +342,12 @@ mod tests {
         assert_eq!(place_from_arg("advanced"), Place::cat(Cat::Advanced));
         // a category's own name opens it (its list of cards)
         assert_eq!(place_from_arg("files"), Place::cat(Cat::Files));
-        assert_eq!(place_from_arg("shell"), Place::cat(Cat::Shell));
+        // the categories that have gone open the page people went there for, and their sub-pages open wherever they are now
+        assert_eq!(place_from_arg("shell"), Place::sub(Sub::Integration));
+        assert_eq!(place_from_arg("tabs"), Place::sub(Sub::Tabs));
+        assert_eq!(place_from_arg("input/scrolling"), Place::sub(Sub::Scrolling));
+        assert_eq!(place_from_arg("files/aliases"), Place::sub(Sub::Aliases));
+        assert_eq!(place_from_arg("directlook/files"), Place::sub(Sub::LookTypes));
         // DirectLook's own "Settings" (its tray menu) opens its page, as it always did (review)
         assert_eq!(place_from_arg("directlook"), Place::sub(Sub::LookWindow));
         // a sub-page of the old page's category holds what the old page had

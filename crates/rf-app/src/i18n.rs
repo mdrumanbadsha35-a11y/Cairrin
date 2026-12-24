@@ -13,3 +13,27 @@ pub fn set(lang: Lang) {
     // Dock's islands, which keep theirs (`Window::keep_left_to_right`). The windows are drawn again by the settings change.
     gpui::set_layout_rtl(lang.resolve().is_rtl());
 }
+
+/// 2330750 → "2.330.750" (Turkish) / "2,330,750".
+pub(crate) fn count(n: u64) -> String {
+    let sep = if t("1.000 dosya").starts_with("1.000") { '.' } else { ',' };
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod count_tests {
+    #[test]
+    fn counts_get_separators() {
+        let c = super::count(2_330_750);
+        assert!(c == "2.330.750" || c == "2,330,750", "{c}");
+        assert_eq!(super::count(999), "999");
+    }
+}

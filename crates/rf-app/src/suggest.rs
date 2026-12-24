@@ -321,7 +321,7 @@ impl Item {
         }
         match self {
             Item::Dialogs => n.has_dialog_dll || n.dialogs,
-            Item::Admin => crate::admin_helper::OFFERED || n.admin,
+            Item::Admin => crate::admin_helper::offered() || n.admin,
             _ => true,
         }
     }

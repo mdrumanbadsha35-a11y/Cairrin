@@ -43,12 +43,11 @@ pub enum Page {
     Search,
     Addons,
     Advanced,
-    Speed,
     Organizer,
     About,
 }
 
-const PAGES: [(Page, L, &str); 15] = [
+const PAGES: [(Page, L, &str); 14] = [
     (Page::General, L::Settings, "Genel"),
     (Page::Appearance, L::Palette, "Görünüm"),
     (Page::Layout, L::LayoutGrid, "Sayfa düzeni"),
@@ -61,7 +60,6 @@ const PAGES: [(Page, L, &str); 15] = [
     (Page::Ferry, L::Send, "Ferry"),
     (Page::Addons, L::Package, "Eklenti mağazası"),
     (Page::Advanced, L::Wrench, "Gelişmiş"),
-    (Page::Speed, L::Gauge, "Hız testi"),
     (Page::Organizer, L::WandSparkles, "Dosya düzenleyici"),
     (Page::About, L::Info, "Hakkında"),
 ];
@@ -511,7 +509,7 @@ pub(crate) fn note_as(sub: Sub) {
 /// The old pages that give rows to sub-pages, and to which (in the order a sub-page shows rows from several pages). A page not in
 /// the list gives all its rows to its own sub-page (`nav::from_old`).
 const SOURCES: &[(Page, &[Sub])] = &[
-    (Page::General, &[Sub::GeneralLanguage, Sub::GeneralStartup, Sub::Tabs, Sub::ContextMenu, Sub::TwinPane, Sub::Scrolling, Sub::Shortcuts, Sub::GeneralSeasonal]),
+    (Page::General, &[Sub::GeneralLanguage, Sub::GeneralStartup, Sub::Tabs, Sub::ContextMenu, Sub::TwinPane, Sub::Scrolling, Sub::Shortcuts]),
     (Page::Files, &[Sub::FilesView, Sub::FilesBehaviour, Sub::FilesDelete, Sub::FilesArchives, Sub::FilesCopy, Sub::FileSearch, Sub::GeneralLanguage, Sub::FilesSizes, Sub::AppearanceSidebar, Sub::Aliases]),
     (Page::Appearance, &[Sub::AppearanceTheme, Sub::AppearanceWindow, Sub::Tabs, Sub::AppearanceBars, Sub::AppearanceSidebar, Sub::FilesView, Sub::FilesPreview, Sub::AppearanceHome]),
     (Page::Advanced, &[Sub::FilesArchives, Sub::GeneralBackup, Sub::GeneralStartup, Sub::GeneralOps, Sub::FilesCopy, Sub::FilesDelete, Sub::Performance, Sub::Integration, Sub::Admin, Sub::ContextMenu, Sub::Diagnostics, Sub::Developer]),
@@ -557,6 +555,11 @@ fn build_sub(sub: Sub, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElemen
     out
 }
 
+/// Whether a sub-page has anything to show on this copy: the administrator switch is no use without its helper program.
+fn sub_offered(sub: Sub) -> bool {
+    sub != Sub::Admin || crate::admin_helper::offered() || cfg!(debug_assertions)
+}
+
 /// Whether a sub-page is experimental (marked in its title and on its card).
 fn experimental_sub(sub: Sub) -> bool {
     old_page_of(sub).is_some_and(experimental)
@@ -583,7 +586,6 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
             v.extend(dev(p, s, cx));
             v
         }
-        Page::Speed => crate::bench_view::page(p, cx),
         Page::Organizer => crate::organizer::page::page(p, cx),
         Page::About => about(p, cx),
     }
@@ -595,7 +597,6 @@ pub const OPEN_PAGE_PREFIX: &str = "cairrin-settings-page:";
 /// The page `--settings=<name>` asks for (an unknown name: DirectLook's, what the argument was first made for).
 pub fn page_from_arg(name: &str) -> Page {
     match name {
-        "speed" => Page::Speed,
         "general" => Page::General,
         "appearance" => Page::Appearance,
         "filetypes" => Page::FileTypes,
@@ -1381,7 +1382,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         match at.sub {
             // a category: the cards of its sub-pages
             None => {
-                let mut cards: Vec<AnyElement> = nav::subs(at.cat).into_iter().enumerate().map(|(i, info)| sub_card(p, i, info)).collect();
+                let mut cards: Vec<AnyElement> = nav::subs(at.cat).into_iter().filter(|i| sub_offered(i.sub)).enumerate().map(|(i, info)| sub_card(p, i, info)).collect();
                 // "How rustyfiles runs" stands above General's sub-pages: the choice people ask about most (`run_mode`)
                 if at.cat == nav::Cat::General {
                     cards.insert(0, run_mode_card(p, &s));
@@ -2541,20 +2542,6 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Tab ve Shift+Tab sırayla sekme çubuğuna (Sol/Sağ sekme seçer, Enter getirir), kenar çubuğuna (klasör ağacı ya da yerler; oklar gezinir, Enter açar), sol ve sağ panele geçer. Odaklanan yer bir çerçeveyle gösterilir.")),
         sw("tab-focus-cycle", p, s.tab_focus_cycle, |s, v| s.tab_focus_cycle = v),
     ));
-    // the season's decorations (seasonal.rs): the switch is always here; what it says follows the season an update turned on
-    part_at(v.len(), Sub::GeneralSeasonal);
-    v.push(card(
-        p,
-        L::Snowflake,
-        t!("Yılbaşı süsleri"),
-        Some(if crate::seasonal::season_now().is_some() {
-            t!("10 Aralık ile 7 Ocak arasında arama kutularında buz olur. Hareket etmez, ek bir yük getirmez.")
-        } else {
-            t!("Şu an süslerin dönemi değil; bir sonraki dönem bir güncellemeyle gelir.")
-        }),
-        sw("seasonal-decor", p, s.seasonal_decor, |s, v| s.seasonal_decor = v),
-    ));
-    // snow falling over the desktop (seasonal.rs): its own switch, off by default, because it moves and asks for frames
     v
 }
 
@@ -6450,9 +6437,9 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ]);
     // The one switch for the jobs that need administrator rights (off by default; crate::admin_helper): Windows asks once when it is
     // turned on, and again when it is turned off (the helper and its task are removed then). Shown once a feature uses it
-    // (`admin_helper::OFFERED`), or in a debug build, or when it is on already.
+    // (`admin_helper::offered`), or in a debug build.
     part_at(out.len(), Sub::Admin);
-    if crate::admin_helper::OFFERED || cfg!(debug_assertions) || crate::admin_helper::ON.load(std::sync::atomic::Ordering::Relaxed) {
+    if crate::admin_helper::offered() || cfg!(debug_assertions) {
         let on = crate::admin_helper::ON.load(std::sync::atomic::Ordering::Relaxed);
         let busy = crate::admin_helper::busy();
         let mut row = div().child(card(
@@ -7420,11 +7407,11 @@ fn name_index_status() -> String {
                 // how far the running build has got (issue 736: a drive that is building says so)
                 rf_win::indexer::State::Building => {
                     let n = entries.get(&root).copied().unwrap_or(0);
-                    format!("{r} {} ({} {})", t!("hazırlanıyor…"), crate::bench_view::count(n as u64), t!("öğe"))
+                    format!("{r} {} ({} {})", t!("hazırlanıyor…"), crate::i18n::count(n as u64), t!("öğe"))
                 }
                 rf_win::indexer::State::Failed => format!("{r} {}", t!("dizinlenemedi")),
                 rf_win::indexer::State::Ready => {
-                    t!("{root} {n} öğe, {mb} MB").replace("{root}", &r).replace("{n}", &crate::bench_view::count(live as u64)).replace("{mb}", &(mem >> 20).to_string())
+                    t!("{root} {n} öğe, {mb} MB").replace("{root}", &r).replace("{n}", &crate::i18n::count(live as u64)).replace("{mb}", &(mem >> 20).to_string())
                 }
             }
         })

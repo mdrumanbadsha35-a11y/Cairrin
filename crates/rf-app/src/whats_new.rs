@@ -281,7 +281,6 @@ fn icon_named(name: &str) -> Option<L> {
 /// The Settings page a card's `action` names.
 fn action_place(name: &str) -> Option<Place> {
     Some(Place::sub(match name {
-        "seasonal" => Sub::GeneralSeasonal,
         "about" => Sub::About,
         "language" => Sub::GeneralLanguage,
         "shortcuts" => Sub::Shortcuts,

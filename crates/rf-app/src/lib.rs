@@ -34,8 +34,6 @@ mod aliases;
 mod app_icon;
 mod background;
 mod cut_marks;
-pub mod bench;
-mod bench_view;
 #[cfg(windows)]
 mod fast_start;
 mod brand;
@@ -117,7 +115,6 @@ mod sftp_ask;
 #[cfg(windows)]
 mod shell_view;
 mod select_box;
-mod seasonal;
 mod settings_nav;
 mod settings_related;
 mod settings_reset;
@@ -1269,7 +1266,6 @@ pub fn main() {
     // The folder check is bounded: an offline network path must not keep the window from
     // appearing for the whole SMB timeout. Undecided after 2 s = treat as a (slow) folder.
     // `--settings=directlook`: DirectLook'un simge menüsünden "DirectLook ayarları"
-    // `--settings=speed`: straight to Settings → Speed test
     let settings_arg = std::env::args().nth(1).and_then(|a| a.strip_prefix("--settings=").map(str::to_string));
     let open_look_settings = settings_arg.is_some();
     // `--pick <pipe>`: an app's Open/Save dialog (rustyfiles_dialog.dll) asks for a file

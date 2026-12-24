@@ -2247,13 +2247,6 @@ impl Render for QuickSearch {
                                 .gap_3()
                                 .items_center()
                                 .relative()
-                                // the New Year's frost (seasonal.rs), rounded like the window's top (8 px on Windows 11, none on 10)
-                                .when(crate::seasonal::on(cx), |d| {
-                                    let corner = if bar {
-                                        bar_look::RADIUS
-                                    } else if rf_win::osver::build() >= 22000 { f32::from(theme::RADIUS) } else { 0. };
-                                    d.child(crate::seasonal::frost_corners(corner, 0., p.dark))
-                                })
                                 .when(!bar, |d| d.child(Icon::new(L::Search).size(icon::XL).text_color(p.text_secondary)))
                                 .when(bar, |d| {
                                     // the icon is the bar's handle: a drag moves the bar, a double click puts it back
