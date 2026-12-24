@@ -46,7 +46,7 @@ mod tests {
     /// As the guard makes it (manual reset, not signalled): after `signal` it is signalled.
     #[test]
     fn the_guards_event_is_signalled() {
-        let name = format!("Local\\rustyfiles-shell-ready-test-{}", std::process::id());
+        let name = format!("Local\\cairrin-shell-ready-test-{}", std::process::id());
         let w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
             let ev = CreateEventW(None, true, false, PCWSTR(w.as_ptr())).unwrap();
@@ -60,6 +60,6 @@ mod tests {
     /// An event that does not exist is an error, not a panic.
     #[test]
     fn a_missing_event_is_an_error() {
-        assert!(super::signal(std::ffi::OsStr::new("Local\\rustyfiles-no-such-event-for-a-test")).is_err());
+        assert!(super::signal(std::ffi::OsStr::new("Local\\cairrin-no-such-event-for-a-test")).is_err());
     }
 }

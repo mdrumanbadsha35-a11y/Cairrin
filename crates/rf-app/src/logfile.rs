@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 const MAX_BYTES: u64 = 1 << 20;
-const NAME: &str = "rustyfiles.log";
+const NAME: &str = "cairrin.log";
 
 /// Where the log is written (None without a settings folder).
 pub fn path() -> Option<PathBuf> {
@@ -28,20 +28,6 @@ pub fn filter_override() -> Option<String> {
 
 fn filter_from(text: &str) -> Option<String> {
     text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).filter(|l| l.len() <= 500).map(str::to_string)
-}
-
-/// Writes the filter (`off` or an empty one removes the file).
-pub fn set_filter_override(filter: &str) -> std::io::Result<()> {
-    let dir = crate::settings::app_dir().ok_or_else(|| std::io::Error::other("no settings folder"))?;
-    let file = dir.join(FILTER_FILE);
-    let filter = filter.trim();
-    if filter.is_empty() || filter == "off" {
-        return match std::fs::remove_file(&file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        };
-    }
-    std::fs::write(file, format!("{filter}\n"))
 }
 
 /// Writes to stderr and to the log file. Lines are appended whole, so several rustyfiles
@@ -138,7 +124,7 @@ mod tests {
         // exactly 1 MB written: the file was put aside, the next line starts a new one
         t.write_all(b"after\n").unwrap();
         t.flush().unwrap();
-        assert_eq!(std::fs::metadata(dir.join("rustyfiles.log.old")).unwrap().len(), MAX_BYTES);
+        assert_eq!(std::fs::metadata(dir.join("cairrin.log.old")).unwrap().len(), MAX_BYTES);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "after\n");
         drop(t);
         let _ = std::fs::remove_dir_all(&dir);

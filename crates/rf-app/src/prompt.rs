@@ -153,12 +153,6 @@ pub fn show_with(
     show_inner(title, message, input, false, false, choices, Vec::new(), buttons, None, None, None, None, window, cx)
 }
 
-/// Like [`show`], with a multiline text box instead of a single-line one (several addresses, one per line). Enter adds a line; the
-/// main button saves.
-pub fn show_multiline(title: impl Into<SharedString>, message: Option<String>, input: Option<(String, String)>, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, input, false, true, Vec::new(), Vec::new(), buttons, None, None, None, None, window, cx)
-}
-
 /// `show_with` plus check boxes under the option rows and a side button left of the buttons (a conversion dialog's "keep these as
 /// the defaults" and "reset the defaults").
 #[allow(clippy::too_many_arguments)]

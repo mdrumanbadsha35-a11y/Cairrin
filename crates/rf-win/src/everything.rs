@@ -134,7 +134,7 @@ fn receiver() -> Option<isize> {
         std::thread::Builder::new()
             .name("rf-everything".into())
             .spawn(move || unsafe {
-                let class = w!("rustyfiles_everything_reply");
+                let class = w!("cairrin_everything_reply");
                 let wc = WNDCLASSW {
                     lpfnWndProc: Some(receiver_proc),
                     hInstance: GetModuleHandleW(None).map(Into::into).unwrap_or_default(),
@@ -436,9 +436,9 @@ mod tests {
 
     #[test]
     fn build_search_expr_scopes_parent_words_to_path_and_last_word_to_name() {
-        assert_eq!(build_search_expr("ai rustyfiles", false), ("path:ai rustyfiles".into(), MATCHDIACRITICS));
-        assert_eq!(build_search_expr("ai rustyfiles", true), ("folder: path:ai rustyfiles".into(), MATCHDIACRITICS));
-        assert_eq!(build_search_expr("rustyfiles", false), ("rustyfiles".into(), MATCHDIACRITICS));
-        assert_eq!(build_search_expr(r"ai\rustyfiles", false), (r"ai\rustyfiles".into(), MATCHDIACRITICS | MATCHPATH));
+        assert_eq!(build_search_expr("ai Cairrin", false), ("path:ai Cairrin".into(), MATCHDIACRITICS));
+        assert_eq!(build_search_expr("ai Cairrin", true), ("folder: path:ai Cairrin".into(), MATCHDIACRITICS));
+        assert_eq!(build_search_expr("cairrin", false), ("cairrin".into(), MATCHDIACRITICS));
+        assert_eq!(build_search_expr(r"ai\cairrin", false), (r"ai\cairrin".into(), MATCHDIACRITICS | MATCHPATH));
     }
 }

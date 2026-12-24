@@ -2607,7 +2607,7 @@ mod tests {
         assert_eq!(admin_box(true, false, false), Some(true));
         assert_eq!(admin_box(false, true, false), Some(true));
         assert_eq!(admin_box(true, true, false), Some(true));
-        assert_eq!(admin_box(false, false, true), None, "only the all-users setting, which RustyFiles reads and does not write");
+        assert_eq!(admin_box(false, false, true), None, "only the all-users setting, which Cairrin reads and does not write");
         assert_eq!(admin_box(false, true, true), Some(true));
         // unticking it clears both places that start the shortcut elevated; ticking it sets the shortcut's own flag only
         assert_eq!(admin_click(true, false), (false, false));

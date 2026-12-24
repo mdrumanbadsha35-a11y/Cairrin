@@ -1,5 +1,8 @@
 //! Hızlı Bakış (QuickLook): Boşluk ile açılan önizleme penceresi ve pencere yöneticisi.
 
+/// DirectLook's name in Windows' list of what starts at sign-in. Its own, so that a rustyfiles on the same PC keeps its DirectLook there.
+pub const RUN_ENTRY: &str = "Cairrin DirectLook";
+
 pub mod app;
 pub mod config;
 pub mod geometry;
@@ -172,7 +175,7 @@ impl LookManager {
         };
         // (a name of its own on Linux: the compositor's rules can float the preview instead of tiling it beside the list, issue 2)
         #[cfg(target_os = "linux")]
-        let options = gpui::WindowOptions { app_id: Some("com.rustyfiles.directlook".into()), ..options };
+        let options = gpui::WindowOptions { app_id: Some("com.cairrin.directlook".into()), ..options };
         let show_in_taskbar = s.look_show_in_taskbar;
         match cx.open_window_sync(options, move |window, cx| {
             let hwnd = window::hwnd_of(window);

@@ -48,9 +48,9 @@ impl Location {
                 Some(Location::RecycleBin)
             }
             // (HyperDownload's page, as a saved session names it)
-            "rustyfiles:downloads" => Some(Location::Downloads),
+            "cairrin:downloads" => Some(Location::Downloads),
             // (the Settings page, as a saved session names it)
-            "rustyfiles:settings" => Some(Location::Settings),
+            "cairrin:settings" => Some(Location::Settings),
             _ => None,
         }
     }

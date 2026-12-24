@@ -991,6 +991,8 @@ fn location_fit_width(widest: f32) -> u16 {
 #[derive(Clone)]
 struct ColumnResize;
 struct ColumnGhost;
+/// A column edge of the Column view in the hand, with the view it belongs to: the other pane hears the same drag.
+struct StripResize(EntityId);
 /// A Details column header in the hand, to be put in another place (Explorer moves a column by dragging its header; asked on
 /// Discord: "Is it possible to reorder the columns?").
 #[derive(Clone, Copy)]
@@ -2068,6 +2070,12 @@ pub struct FolderView {
     col_scroll: ScrollHandle,
     /// The columns strip is to show its last column at the next frame its width is known (see `render_columns`).
     col_reveal: bool,
+    /// The Column view's edge being dragged: the column's folder, where the pointer was pressed and the width it had then.
+    strip_drag: Option<(PathBuf, f32, f32)>,
+    /// The folder whose column is to be fitted to its names at the next frame (a double click on its edge).
+    strip_fit: Option<PathBuf>,
+    /// The width of the list's own column, as last drawn (for the selection box).
+    strip_cur_w: f32,
     /// The list width the strip was last revealed for.
     col_view_w: Pixels,
     col_key: Option<(PathBuf, Option<PathBuf>)>,
@@ -2524,6 +2532,9 @@ impl FolderView {
             size_walk_only: Default::default(),
             col_scroll: ScrollHandle::new(),
             col_reveal: false,
+            strip_drag: None,
+            strip_fit: None,
+            strip_cur_w: COL_W,
             col_view_w: px(0.),
             col_key: None,
             col_root: None,
@@ -3083,7 +3094,69 @@ impl FolderView {
         out
     }
 
-    fn render_columns(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// How wide `dir`'s column has to be for its longest name, or `None` while it is not listed.
+    fn strip_fit_width(&self, dir: &Path, window: &Window, cx: &App) -> Option<f32> {
+        let ext = ExtDisplay::from_settings(cx.global::<crate::settings::Settings>());
+        let mut names: Vec<String> = if self.current_dir().as_deref() == Some(dir) {
+            self.visible.iter().filter_map(|&i| self.entries.get(i as usize)).map(|e| shown_name(e, ext)).collect()
+        } else {
+            self.column_cache.get(dir)?.iter().map(|e| shown_name(e, ext)).collect()
+        };
+        // (the longest names by their letters: measuring every one of 100 000 would hold the frame, as in `fit_name_col`)
+        names.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
+        let size = crate::settings::list_text_px(window);
+        let mut style = window.text_style();
+        // the folder on the path is written in this weight, the widest a column has
+        style.font_weight = FontWeight::MEDIUM;
+        let widest = names
+            .iter()
+            .take(400)
+            .map(|n| f32::from(window.text_system().layout_line(n, size, &[style.to_run(n.len())], None).width))
+            .fold(0., f32::max);
+        Some(strip_width_for(widest, f32::from(self.content_width)))
+    }
+
+    /// The edges of the Column view's columns, to be dragged (issue 1306). They lie over all the columns, half on each side of the
+    /// line, so that they take little from the scrollbar at a column's right end.
+    /// `start` is where the first of `columns` begins.
+    fn strip_edges(&self, columns: &[(PathBuf, f32)], start: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut right = start;
+        let last = columns.len().saturating_sub(1);
+        columns
+            .iter()
+            .enumerate()
+            .map(|(i, (dir, width))| {
+                right += width;
+                let (dir, width) = (dir.clone(), *width);
+                div()
+                    .id(("col-edge", i))
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .left(px(right - STRIP_EDGE / 2.))
+                    // (the last one ends with its column: past it, it would make the strip longer than its columns)
+                    .w(px(if i == last { STRIP_EDGE / 2. } else { STRIP_EDGE }))
+                    .cursor_col_resize()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if ev.click_count >= 2 {
+                                this.strip_drag = None;
+                                this.strip_fit = Some(dir.clone());
+                                cx.notify();
+                            } else {
+                                this.strip_drag = Some((dir.clone(), f32::from(ev.position.x), width));
+                            }
+                        }),
+                    )
+                    .on_drag(StripResize(cx.entity_id()), |_, _, _, cx| cx.new(|_| ColumnGhost))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    fn render_columns(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // (a place that is no folder, a tag or search results, is the current column alone: it was an empty view, issue 255)
         let cur = self.current_dir();
         // The ancestor columns, each highlighting the child on the current path.
@@ -3111,7 +3184,7 @@ impl FolderView {
             self.col_key = Some(key);
             self.col_reveal = true;
         }
-        // Show the last column: the strip scrolled as far right as its columns reach (each COL_W wide), after a move to another folder
+        // Show the last column: the strip scrolled as far right as its columns reach (see `columns`), after a move to another folder
         // and whenever the list's width changes (`content_width`, measured every frame; a change draws again). `scroll_to_item` was
         // used: it waited for a frame an idle window never drew, and nothing followed a resize, so a narrow window showed the current
         // column off to the right; the wheel hid that by scrolling the strip sideways until issue 560 stopped it.
@@ -3119,9 +3192,24 @@ impl FolderView {
             self.col_view_w = self.content_width;
             self.col_reveal = true;
         }
+        if let Some(dir) = self.strip_fit.take()
+            && let Some(w) = self.strip_fit_width(&dir, window, cx)
+        {
+            crate::layouts::set_strip_width(&dir, w, cx);
+        }
+        let columns: Vec<(PathBuf, f32)> = ancestors
+            .iter()
+            .map(|(d, _)| d)
+            .chain(&cur)
+            .chain(&next_dir)
+            .map(|d| (d.clone(), crate::layouts::strip_width(d, cx).map_or(COL_W, strip_clamp)))
+            .collect();
+        // (a place that is no folder has no width of its own to keep, and no edge to drag)
+        self.strip_cur_w = if cur.is_some() { columns[ancestors.len()].1 } else { COL_W };
+        let start = if cur.is_some() { 0. } else { COL_W };
         if std::mem::take(&mut self.col_reveal) {
-            let n_cols = ancestors.len() + 1 + usize::from(next_dir.is_some());
-            let over = (COL_W * n_cols as f32 - self.content_width).max(px(0.));
+            let all = start + columns.iter().map(|(_, w)| w).sum::<f32>();
+            let over = (px(all) - self.content_width).max(px(0.));
             self.col_scroll.set_offset(point(-over, px(0.)));
         }
 
@@ -3142,12 +3230,12 @@ impl FolderView {
                     }
                 }
             }
-            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone()));
+            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), columns[k].1, p, entity.clone()));
         }
         let count = self.visible.len();
         strip = strip.child(
             div()
-                .w(COL_W)
+                .w(px(self.strip_cur_w))
                 .flex_shrink_0()
                 .h_full()
                 .border_r_1()
@@ -3166,14 +3254,23 @@ impl FolderView {
             let list = self.column_cache.get(&nd).cloned();
             // (its scroll position is kept too: a click in it makes it the list's column, which starts where it stood)
             let handle = self.col_scrolls.entry(nd.clone()).or_insert_with(UniformListScrollHandle::new).clone();
-            strip = strip.child(static_column("col-next".into(), nd, list, None, Some(handle), p, entity));
+            strip = strip.child(static_column("col-next".into(), nd, list, None, Some(handle), columns[columns.len() - 1].1, p, entity));
         }
+        strip = strip.relative().children(self.strip_edges(&columns, start, cx));
         // the columns pass the window's width with no bar to scroll through them (issue 3572). Hover reveals it as well as scrolling:
         // clicking a file in the last column keeps the same columns and offset, so no scroll shows the bar again, and after it faded
         // there was nothing to drag back to the parent columns (reported on 1.3.1-beta.1).
         div()
             .relative()
             .size_full()
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<StripResize>, _, cx| {
+                if e.drag(cx).0 != cx.entity_id() {
+                    return;
+                }
+                let Some((dir, from, width)) = this.strip_drag.clone() else { return };
+                crate::layouts::set_strip_width(&dir, strip_clamp(width + f32::from(e.event.position.x) - from), cx);
+                cx.notify();
+            }))
             .child(strip)
             .child(
                 Scrollbar::horizontal("columns-hscrollbar", &self.col_scroll, match scrollbar_mode() {
@@ -7965,7 +8062,7 @@ impl FolderView {
                     // the current column's rows (28 px under 4 px of padding), while the band touches that column (issue 263: it
                     // was drawn over the first column and selected nothing)
                     let (pad, h) = (4.0, 28.0);
-                    if y1 >= pad && x1 >= 0.0 && x0 <= f32::from(COL_W) {
+                    if y1 >= pad && x1 >= 0.0 && x0 <= self.strip_cur_w {
                         let first = ((y0 - pad).max(0.0) / h) as usize;
                         let last = (((y1 - pad) / h) as usize).min(n - 1);
                         for vi in first..=last.max(first).min(n - 1) {
@@ -8845,7 +8942,7 @@ impl FolderView {
             }
             LocationWay::NewTab => cx.emit(FolderEvent::OpenInNewTabSelecting(loc, name)),
             // (a window of its own with the file selected: what a second launch with Explorer's `/select,` gives)
-            LocationWay::NewWindow => crate::dock::actions::run_rustyfiles(crate::dock::actions::show_in_folder_args(target)),
+            LocationWay::NewWindow => crate::relaunch::run(crate::relaunch::show_in_folder_args(target)),
         }
     }
 
@@ -10887,7 +10984,7 @@ impl FolderView {
             let msg = if self.filter.query.is_empty() && !matches!(self.location(), Location::Search { .. }) { t!("Bu klasör boş") } else { t!("Eşleşen öğe yok") };
             empty_state(p, L::FolderOpen, msg.to_string(), "").into_any_element()
         } else if self.view_mode == ViewMode::Columns {
-            self.render_columns(p, cx)
+            self.render_columns(p, window, cx)
         } else if self.column_list(cx) {
             side_bar = true;
             self.render_column_list(list_rows_before, window, cx)
@@ -12346,7 +12443,6 @@ impl FolderView {
                 v_flex()
                     .p_6()
                     .gap_4()
-                    .when(!self.picking, |d| d.children(crate::suggest::invitation(p, now_ms, cx)))
                     // what makes the most of rustyfiles, until closed (suggest.rs)
                     .when(crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
                     .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
@@ -13452,7 +13548,46 @@ impl ColumnReads {
     }
 }
 
-const COL_W: Pixels = px(250.);
+/// The Column view: a column's width until its edge is dragged, the narrowest and the widest it can be made, and how wide the part
+/// of its edge is that takes the pointer.
+const COL_W: f32 = 250.;
+const COL_MIN: f32 = 120.;
+const COL_MAX: f32 = 1200.;
+const STRIP_EDGE: f32 = 8.;
+/// What a column of the Column view adds to a name: the list's padding, the row's, the icon and the arrow of a folder with their
+/// gaps, the line at its end, and a little air.
+const COL_CHROME: f32 = 8. + 16. + 16. + 8. + 12. + 8. + 1. + 8.;
+
+/// A column's width within its limits (a file edited by hand can hold any number). Pure.
+fn strip_clamp(w: f32) -> f32 {
+    w.clamp(COL_MIN, COL_MAX).round()
+}
+
+/// A column's width for a longest name of `widest` px in a view `view` px wide: never so wide that the column's edge, the only way
+/// to make it narrow again, is out of sight. Pure.
+fn strip_width_for(widest: f32, view: f32) -> f32 {
+    strip_clamp((widest + COL_CHROME).ceil().min(view - 40.))
+}
+
+#[cfg(test)]
+mod strip_width_tests {
+    use super::{COL_CHROME, COL_MAX, COL_MIN, strip_clamp, strip_width_for};
+
+    #[test]
+    fn a_dragged_column_stays_within_its_limits() {
+        assert_eq!(strip_clamp(-50.), COL_MIN);
+        assert_eq!(strip_clamp(333.4), 333.);
+        assert_eq!(strip_clamp(9000.), COL_MAX);
+    }
+
+    #[test]
+    fn a_fitted_column_holds_its_longest_name_and_keeps_its_edge_in_view() {
+        assert!(strip_width_for(400.3, 1500.) >= 400.3 + COL_CHROME);
+        assert_eq!(strip_width_for(10., 1500.), COL_MIN, "short names");
+        assert_eq!(strip_width_for(2000., 900.), 860., "a name wider than the view");
+        assert_eq!(strip_width_for(2000., 0.), COL_MIN, "a view not measured yet");
+    }
+}
 /// The most columns left of the list's own.
 const COL_ANCESTORS_MOST: usize = 6;
 
@@ -13487,6 +13622,7 @@ fn static_column(
     list: Option<Arc<Vec<Entry>>>,
     highlight: Option<String>,
     scroll: Option<UniformListScrollHandle>,
+    width: f32,
     p: &Palette,
     view: Entity<FolderView>,
 ) -> impl IntoElement {
@@ -13589,7 +13725,7 @@ fn static_column(
         }
     };
     div()
-        .w(COL_W)
+        .w(px(width))
         .flex_shrink_0()
         .h_full()
         .border_r_1()
@@ -13871,7 +14007,7 @@ fn remote_open_dir(url: &std::path::Path) -> PathBuf {
     let folder = url.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
     // FNV-1a: the same folder gets the same name in every run, and the address (which can hold an FTP password) is not written out
     let hash = folder.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    std::env::temp_dir().join("rustyfiles-ftp").join(format!("{hash:016x}"))
+    std::env::temp_dir().join("cairrin-ftp").join(format!("{hash:016x}"))
 }
 
 pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
@@ -16290,7 +16426,7 @@ mod remote_open_dir_tests {
         assert_ne!(a, remote_open_dir(Path::new("sftp://me@h/srv/b/notes.txt")), "another folder");
         assert_ne!(a, remote_open_dir(Path::new("sftp://me@other/srv/a/notes.txt")), "another server");
         assert_ne!(remote_open_dir(Path::new("sftp://me@h/x.txt")), remote_open_dir(Path::new("sftp://me@g/x.txt")), "two servers' roots");
-        assert!(a.starts_with(std::env::temp_dir().join("rustyfiles-ftp")));
+        assert!(a.starts_with(std::env::temp_dir().join("cairrin-ftp")));
         let ftp = remote_open_dir(Path::new("ftp://user:secret@h/a/notes.txt"));
         assert!(!ftp.to_string_lossy().contains("secret"), "a password in the address is not written out");
     }

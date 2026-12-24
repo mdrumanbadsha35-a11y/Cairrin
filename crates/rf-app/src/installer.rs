@@ -12,15 +12,18 @@ use velopack::sources::{GithubSource, UpdateSource};
 use velopack::{VelopackAsset, VelopackAssetFeed};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
-pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+/// Cairrin's own repository on GitHub ("https://github.com/<owner>/<name>"), once it has one with releases. While this is `None` nothing
+/// is asked of any server for updates, and the links that belong to a repository (star, report a bug, releases) are not shown.
+/// It must never name the repository of rustyfiles, which Cairrin is made from: an update from there would put rustyfiles in its place.
+pub const REPO: Option<&str> = None;
 /// AppUserModelID of the installed app (Velopack names shortcuts "velopack.<pack id>").
-pub const APP_ID: &str = "velopack.rustyfiles";
+pub const APP_ID: &str = "velopack.cairrin";
 
 /// The id this copy's windows have on the taskbar: the portable copy's own, so that its windows neither group under the installed
 /// copy's pinned button nor start the installed copy from it (discussion 1208). Notifications keep [`APP_ID`], which is the one
 /// a shortcut is registered for.
 pub fn window_app_id() -> &'static str {
-    if rf_win::portable::data_dir().is_some() { "velopack.rustyfiles.portable" } else { APP_ID }
+    if rf_win::portable::data_dir().is_some() { "velopack.cairrin.portable" } else { APP_ID }
 }
 
 /// Whether a process started with this first argument may apply a waiting update as it starts. Velopack does that before any code
@@ -83,8 +86,8 @@ fn after_install_or_update() {
     if rf_win::dialogs::starts_with_windows() {
         let _ = rf_win::dialogs::set_start_with_windows(&me, true);
     }
-    if rf_win::dialogs::starts_with_windows_as("DirectLook") {
-        let _ = rf_win::dialogs::set_start_with_windows_as("DirectLook", &me.with_file_name("directlook.exe"), &["--background"], true);
+    if rf_win::dialogs::starts_with_windows_as(crate::look::RUN_ENTRY) {
+        let _ = rf_win::dialogs::set_start_with_windows_as(crate::look::RUN_ENTRY, &me.with_file_name("directlook.exe"), &["--background"], true);
     }
     let _ = crate::dialog_registration(crate::DialogReg::Follow);
     // the icon the user chose for rustyfiles' shortcuts (the update wrote them with the default)
@@ -122,7 +125,7 @@ fn before_uninstall() {
         log::info!("uninstall: the Windows shell was given back to Explorer");
     }
     let none = Path::new("");
-    let _ = rf_win::dialogs::set_start_with_windows_as("DirectLook", none, &[], false);
+    let _ = rf_win::dialogs::set_start_with_windows_as(crate::look::RUN_ENTRY, none, &[], false);
     let _ = rf_win::dialogs::set_start_with_windows(none, false);
     // Explorer's auto-hide, if the Dock turned it on, back to the user's own value
     if let Some(dir) = crate::settings::path().and_then(|p| p.parent().map(Path::to_path_buf)) {
@@ -131,8 +134,6 @@ fn before_uninstall() {
     // DirectLook holds its exe open
     rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     std::thread::sleep(Duration::from_millis(500));
-    // and so does a running dock (a process of its own that outlives rustyfiles' window)
-    crate::dock::control::stop_for_update();
     // The add-ons live beside rustyfiles' folder, so the uninstall would leave them (see `addons::root`): HyperDownload's browser
     // and "Open with" entries go first, while its program is there, then the folder (what a running add-on holds stays).
     crate::hyperdownload::unregister_host();
@@ -174,7 +175,7 @@ static IMPORTANT: Mutex<Option<String>> = Mutex::new(None);
 /// The mark that makes a release an important one: a line in its release notes on GitHub, an HTML comment, so nobody reading the
 /// notes sees it. WHY (0.8.6 left the dock empty): an update was always
 /// announced the same quiet way, "ready, restart", which a fix for a broken dock should not be.
-pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
+pub const IMPORTANT_MARK: &str = "<!-- Cairrin: important -->";
 
 /// Whether the downloaded `version` brings an important fix.
 pub fn is_important(version: &str) -> bool {
@@ -206,10 +207,11 @@ fn learn_importance(target: &str) {
         return;
     }
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(8))).http_status_as_error(false).build().into();
-    let api = REPO.replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=15";
+    let Some(repo) = REPO else { return };
+    let api = repo.replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=15";
     let answer = agent
         .get(api)
-        .header("User-Agent", format!("rustyfiles/{}", version()))
+        .header("User-Agent", format!("cairrin/{}", version()))
         .header("Accept", "application/vnd.github+json")
         .call()
         .ok()
@@ -332,11 +334,12 @@ pub fn is_beta(version: &str) -> bool {
 }
 
 fn manager() -> Option<UpdateManager> {
+    let repo = REPO?;
     // a beta or nightly copy follows at least its own channel (`UpdateChannel::effective`); pre-releases are asked for
     // whenever the channel is not Stable, and the feed is then narrowed to the channel's own releases
     let channel = update_channel().effective(env!("CARGO_PKG_VERSION"));
     let prereleases = channel != crate::settings::UpdateChannel::Stable;
-    UpdateManager::new(ChannelSource { inner: GithubSource::new(REPO, None, prereleases), channel }, None, None).ok()
+    UpdateManager::new(ChannelSource { inner: GithubSource::new(repo, None, prereleases), channel }, None, None).ok()
 }
 
 /// This build's version (Velopack's when installed, else the crate's). Read once.
@@ -598,6 +601,9 @@ fn fetch(um: &UpdateManager, info: UpdateInfo) {
 /// Starts the background checks: soon after start, then every 2 hours (when auto-download is
 /// on; the Check button works either way). Calls `changed` on the UI thread after each.
 pub fn spawn_checks(cx: &mut gpui::App, changed: impl Fn(&mut gpui::App) + 'static) {
+    if REPO.is_none() {
+        return;
+    }
     // test copies don't look for updates, unless they fake one (RUSTYFILES_FAKE_UPDATE)
     let fake = std::env::var_os("RUSTYFILES_FAKE_UPDATE").is_some();
     // the Store edition: the Store updates it, the checks below ask the Store (asked first, so that a test copy of the package says
@@ -666,8 +672,6 @@ pub fn restart_to_update() {
     let pending = PENDING.lock().unwrap().clone();
     rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     std::thread::sleep(Duration::from_millis(300));
-    // the dock is its own process and holds the exe open too; the new version's start brings it back
-    crate::dock::control::stop_for_update();
     let asset = match pending {
         Some(info) => info.TargetFullRelease.clone(),
         None => match um.get_update_pending_restart() {
@@ -701,46 +705,6 @@ pub fn star_due(s: &crate::settings::Settings) -> bool {
     !s.star_asked && s.first_start_ms > 0 && s.starts >= 30 && now - s.first_start_ms >= 7 * 24 * 3600 * 1000
 }
 
-/// Where a coffee is bought (the README's button).
-pub const DONATE: &str = "https://www.buymeacoffee.com/ozerguzel";
-
-const DAY_MS: i64 = 24 * 3600 * 1000;
-
-/// The "buy me a coffee" strip: after two weeks and 40 starts, then again some weeks after each
-/// answer, until turned off. Never on the same day as the star strip.
-pub fn donate_due(s: &crate::settings::Settings) -> bool {
-    donate_due_at(s, chrono::Utc::now().timestamp_millis())
-}
-
-fn donate_due_at(s: &crate::settings::Settings, now: i64) -> bool {
-    if s.donate_never || star_due(s) || s.first_start_ms == 0 {
-        return false;
-    }
-    if s.starts < 40 {
-        return stuck_count_due(s, now);
-    }
-    let first = s.first_start_ms + 14 * DAY_MS;
-    now >= first.max(s.donate_next_ms)
-}
-
-/// An install from before this had a count of starts that stood still while it ran in the background (`count_window_from_none`
-/// has the reason): 2026-12-20, about when that was fixed.
-const COUNT_FIXED_MS: i64 = 1_797_724_800_000;
-
-/// The coffee strip for an install whose count stood still: it runs in the background, is two weeks old, was never shown the strip
-/// and could not reach the 40 starts. It gets the strip once without them (the user, 2026-12-19); after its answer the usual rule
-/// holds, with a count that moves again. An install made after the fix is not one of these.
-fn stuck_count_due(s: &crate::settings::Settings, now: i64) -> bool {
-    s.donate_seen == 0 && s.run_in_background && s.first_start_ms < COUNT_FIXED_MS && now >= s.first_start_ms + 14 * DAY_MS
-}
-
-/// How long the strip stays away after an answer: longer after a coffee than after "later".
-pub fn donate_answered(s: &mut crate::settings::Settings, donated: bool) {
-    let now = chrono::Utc::now().timestamp_millis();
-    s.donate_next_ms = now + if donated { 120 } else { 30 } * DAY_MS;
-    s.donate_seen = s.donate_seen.saturating_add(1);
-}
-
 /// Counted at each start of the app that opens a window (not for test copies or a dialog-only start). The very first start of a
 /// new install also asks whether folders open in rustyfiles (`ask_first_start`).
 pub fn count_start(cx: &mut gpui::App) {
@@ -771,7 +735,7 @@ fn window_counts_as_a_start(test_copy: bool, start_just_counted: bool) -> bool {
 
 /// A main window opens while none was open: one more start, for a copy that waits in the notification area or started at sign-in
 /// with no window. There a window opens with no new process, so `starts` stood still, and the star and coffee strips, which wait
-/// for 30 and 40 starts ([`star_due`], [`donate_due`]), never came. That is nearly everyone since running in the background became
+/// for 30 and 40 starts ([`star_due`]), never came. That is nearly everyone since running in the background became
 /// the default (1.2.2): the strips were seen by far fewer people from then on. A window opening beside an open one is not a start,
 /// as a second tab never was.
 pub fn count_window_from_none(cx: &mut gpui::App) {
@@ -832,9 +796,9 @@ pub fn ask_first_start(cx: &mut gpui::App) {
 /// The first question's text. While Smart App Control is on it ends with a line about the Open / Save dialogs: it blocks their
 /// unsigned DLL inside browsers (issue 4165). The tick is left as it is; the user decides.
 fn first_start_message() -> String {
-    let base = crate::t!("Evet derseniz rustyfiles varsayılan dosya yöneticiniz olur: masaüstündeki klasörler, Win+E, Geri Dönüşüm Kutusu ve başka programların \"Klasörde göster\" komutu rustyfiles'ta açılır. İstediğiniz zaman Ayarlar'dan ya da Ana Sayfa'daki Hızlı kurulum'dan değiştirebilirsiniz.").to_string();
+    let base = crate::t!("Evet derseniz Cairrin varsayılan dosya yöneticiniz olur: masaüstündeki klasörler, Win+E, Geri Dönüşüm Kutusu ve başka programların \"Klasörde göster\" komutu Cairrin'de açılır. İstediğiniz zaman Ayarlar'dan ya da Ana Sayfa'daki Hızlı kurulum'dan değiştirebilirsiniz.").to_string();
     if rf_win::smart_app_control::is_on() {
-        format!("{base}\n\n{}", crate::t!("Akıllı Uygulama Denetimi açık: \"Aç / Kaydet pencerelerinde rustyfiles\" işaretliyken tarayıcılarda indirmeler engellenebilir (rustyfiles imzalanana kadar)."))
+        format!("{base}\n\n{}", crate::t!("Akıllı Uygulama Denetimi açık: \"Aç / Kaydet pencerelerinde Cairrin\" işaretliyken tarayıcılarda indirmeler engellenebilir (Cairrin imzalanana kadar)."))
     } else {
         base
     }
@@ -844,14 +808,14 @@ fn first_start_question(dialogs: bool, window: &mut gpui::Window, cx: &mut gpui:
     let tick = std::rc::Rc::new(std::cell::Cell::new(dialogs));
     let picked = tick.clone();
     let yes = Button::new(crate::t!("Evet"), Kind::Primary, move |_, _, cx| {
-        log::warn!("first start: the user chose rustyfiles as the file manager (Open / Save dialogs: {})", picked.get());
+        log::warn!("first start: the user chose Cairrin as the file manager (Open / Save dialogs: {})", picked.get());
         crate::suggest::open_folders_in_rustyfiles(picked.get(), cx);
         Ok(())
     });
     let later = Button::new(crate::t!("Şimdi değil"), Kind::Normal, |_, _, _| Ok(()));
-    let check = Check { label: crate::t!("Aç / Kaydet pencerelerinde rustyfiles").into(), note: "".into(), on: tick };
+    let check = Check { label: crate::t!("Aç / Kaydet pencerelerinde Cairrin").into(), note: "".into(), on: tick };
     crate::prompt::show_with_checks(
-        crate::t!("Klasörler rustyfiles'ta açılsın mı?"),
+        crate::t!("Klasörler Cairrin'de açılsın mı?"),
         Some(first_start_message()),
         Vec::new(),
         vec![check],
@@ -878,7 +842,7 @@ mod tests {
         }
     }
 
-    use super::{DAY_MS, RATE_LIMIT_WAIT, State, progress_state, build_stamp, donate_answered, donate_due, is_beta, is_rate_limit, rate_limit_left, star_due, newer_than_waiting, asks_at_first_start, ticks_dialogs, window_counts_as_a_start, within};
+    use super::{RATE_LIMIT_WAIT, State, progress_state, build_stamp, is_beta, is_rate_limit, rate_limit_left, star_due, newer_than_waiting, asks_at_first_start, ticks_dialogs, window_counts_as_a_start, within};
 
     #[test]
     fn the_first_question_ticks_the_open_save_dialogs_unless_the_user_turned_them_off() {
@@ -909,31 +873,6 @@ mod tests {
         assert_eq!(build_stamp(&when), "2026.10.26 07:33");
     }
 
-    /// An install whose count of starts stood still in the background gets the coffee strip once without the 40 starts.
-    #[test]
-    fn an_install_with_a_stuck_count_gets_the_coffee_strip_once() {
-        let fixed = super::COUNT_FIXED_MS;
-        let mut s = crate::settings::Settings::default();
-        s.star_asked = true;
-        s.run_in_background = true;
-        s.starts = 3;
-        s.first_start_ms = fixed - 20 * DAY_MS;
-        assert!(super::donate_due_at(&s, fixed), "two weeks old, in the background, never shown");
-        assert!(!super::donate_due_at(&s, s.first_start_ms + 13 * DAY_MS), "not two weeks yet");
-        // answered: the usual rule from here (40 starts, and the wait after the answer)
-        s.donate_seen = 1;
-        assert!(!super::donate_due_at(&s, fixed));
-        s.donate_seen = 0;
-        s.run_in_background = false;
-        assert!(!super::donate_due_at(&s, fixed), "its count always moved");
-        s.run_in_background = true;
-        s.first_start_ms = fixed + DAY_MS;
-        assert!(!super::donate_due_at(&s, fixed + 30 * DAY_MS), "installed after the fix: counts as everyone");
-        s.first_start_ms = fixed - 20 * DAY_MS;
-        s.donate_never = true;
-        assert!(!super::donate_due_at(&s, fixed));
-    }
-
     /// A window that comes up from nothing is a start for the strips' count, except the window of a start already counted and
     /// anything in a test copy.
     #[test]
@@ -952,20 +891,6 @@ mod tests {
         assert!(!asks_at_first_start(false, false, true), "the Store edition: Settings or Quick setup");
     }
     use std::time::Duration;
-
-    /// Manual, needs the network: the update source's TLS setup (vendor/velopack: Windows' certificate store, issue 121) reaches
-    /// GitHub. `cargo test -p rf-app --lib installer::tests::github_answers_through_the_windows_store -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn github_answers_through_the_windows_store() {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-            .build()
-            .into();
-        let body = agent.get("https://api.github.com/repos/gelenmedya/rustyfiles/releases?per_page=1").call().unwrap().body_mut().read_to_string().unwrap();
-        println!("{} bytes", body.len());
-        assert!(body.contains("releases.win.json"));
-    }
 
     /// The patch step after a delta download has no percent: the card says the update is being
     /// prepared instead of standing at the last download percent (issue 3319).
@@ -1042,37 +967,6 @@ mod tests {
         assert!(newer_than_waiting("1.4.0-nightly.20261218.abc1234", "1.3.0"));
         assert!(newer_than_waiting("1.3.0", "1.3.0-beta.2"));
         assert!(!newer_than_waiting("1.3.0", "1.4.0-nightly.20261218.abc1234"));
-    }
-
-    #[test]
-    fn coffee_strip_now_and_then() {
-        let now = chrono::Utc::now().timestamp_millis();
-        let mut s = crate::settings::Settings::default();
-        // (a copy that does not run in the background: its count of starts always moved)
-        s.run_in_background = false;
-        s.star_asked = true;
-        s.first_start_ms = now - 15 * DAY_MS;
-        s.starts = 39;
-        assert!(!donate_due(&s)); // too few starts
-        s.starts = 40;
-        assert!(donate_due(&s));
-        s.first_start_ms = now - 13 * DAY_MS;
-        assert!(!donate_due(&s)); // not two weeks yet
-        s.first_start_ms = now - 15 * DAY_MS;
-        donate_answered(&mut s, false);
-        assert!(!donate_due(&s) && s.donate_seen == 1); // "later": a month away
-        s.donate_next_ms = now - 1;
-        assert!(donate_due(&s));
-        donate_answered(&mut s, true);
-        assert!(s.donate_next_ms - now >= 119 * DAY_MS); // after a coffee: four months
-        s.donate_next_ms = 0;
-        s.donate_never = true;
-        assert!(!donate_due(&s));
-        // never together with the star strip
-        let mut t = crate::settings::Settings::default();
-        t.first_start_ms = now - 15 * DAY_MS;
-        t.starts = 50;
-        assert!(star_due(&t) && !donate_due(&t));
     }
 
     #[test]

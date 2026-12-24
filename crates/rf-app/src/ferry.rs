@@ -494,7 +494,7 @@ fn toasts_usable() -> bool {
     #[cfg(target_os = "linux")]
     return rf_win::toast_post::available();
     #[cfg(not(target_os = "linux"))]
-    dirs::data_dir().is_some_and(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\rustyfiles.lnk").exists())
+    dirs::data_dir().is_some_and(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\cairrin.lnk").exists())
 }
 
 fn toast_question(q: &Question, cx: &App) -> bool {
@@ -862,7 +862,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Send,
         t!("Ferry'yi kullan"),
-        Some(t!("Aynı ağdaki rustyfiles'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı rustyfiles'ın ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin.")),
+        Some(t!("Aynı ağdaki Cairrin'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı Cairrin'in ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin.")),
         switch("ferry-on", p, on, move |_, cx| settings::update(cx, |s| s.ferry_enabled = !on)),
     )];
     if !on {
@@ -971,7 +971,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::Wifi,
             t!("Henüz cihaz yok"),
-            Some(t!("Diğer cihazda rustyfiles açık ve Ferry'si açık olmalı. İki cihaz henüz eşleşmediyse en az birinin görünürlüğü Herkes olmalı.")),
+            Some(t!("Diğer cihazda Cairrin açık ve Ferry'si açık olmalı. İki cihaz henüz eşleşmediyse en az birinin görünürlüğü Herkes olmalı.")),
             div().into_any_element(),
         ));
     }

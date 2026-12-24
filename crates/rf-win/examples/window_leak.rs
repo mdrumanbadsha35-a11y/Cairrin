@@ -11,7 +11,7 @@ use rf_win::bench::{post_close, process_memory, windows_of};
 
 fn main() -> anyhow::Result<()> {
     let mut a = std::env::args().skip(1);
-    let exe = PathBuf::from(a.next().expect("rustyfiles.exe"));
+    let exe = PathBuf::from(a.next().expect("cairrin.exe"));
     let folder = PathBuf::from(a.next().expect("folder"));
     let count: usize = a.next().map_or(12, |s| s.parse().unwrap());
     let cfg = std::env::temp_dir().join("rf-window-leak-cfg");

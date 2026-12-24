@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::statefile::ShellStateFile;
 
-pub const HOST_FILE: &str = "rustyfiles.exe";
+pub const HOST_FILE: &str = "cairrin.exe";
 
 /// The folder holding `shell-state.json`: `--state-dir`, else `RUSTYFILES_CONFIG_DIR` (tests, portable use),
 /// else `%APPDATA%\rustyfiles`, the same place the app keeps its settings.
@@ -17,7 +17,7 @@ pub fn state_dir(arg: Option<&Path>, env: &dyn Fn(&str) -> Option<OsString>) -> 
         return PathBuf::from(d);
     }
     match env("APPDATA").filter(|d| !d.is_empty()) {
-        Some(d) => PathBuf::from(d).join("rustyfiles"),
+        Some(d) => PathBuf::from(d).join("cairrin"),
         // No APPDATA (it should always be set at sign-in): next to the guard.
         None => PathBuf::from("."),
     }
@@ -32,7 +32,7 @@ pub fn choose_state_dir(arg: Option<&Path>, test_mode: bool, env: &dyn Fn(&str) 
     }
     match arg.filter(|d| !d.as_os_str().is_empty()) {
         Some(d) => d.to_path_buf(),
-        None => temp.join(format!("rustyfiles-shellguard-test-{pid}")),
+        None => temp.join(format!("cairrin-shellguard-test-{pid}")),
     }
 }
 
@@ -62,9 +62,9 @@ mod tests {
         assert_eq!(state_dir(Some(Path::new("D:\\x")), &env), PathBuf::from("D:\\x"));
         assert_eq!(state_dir(None, &env), PathBuf::from("C:\\cfg"));
         let env = env_of(&[("APPDATA", "C:\\roaming")]);
-        assert_eq!(state_dir(None, &env), PathBuf::from("C:\\roaming").join("rustyfiles"));
+        assert_eq!(state_dir(None, &env), PathBuf::from("C:\\roaming").join("cairrin"));
         let env = env_of(&[("RUSTYFILES_CONFIG_DIR", ""), ("APPDATA", "C:\\roaming")]);
-        assert_eq!(state_dir(Some(Path::new("")), &env), PathBuf::from("C:\\roaming").join("rustyfiles"));
+        assert_eq!(state_dir(Some(Path::new("")), &env), PathBuf::from("C:\\roaming").join("cairrin"));
         assert_eq!(state_dir(None, &env_of(&[])), PathBuf::from("."));
     }
 
@@ -72,8 +72,8 @@ mod tests {
     fn test_mode_never_picks_the_real_state_folder() {
         let env = env_of(&[("RUSTYFILES_CONFIG_DIR", "C:\\cfg"), ("APPDATA", "C:\\roaming")]);
         let temp = Path::new("C:\\tmp");
-        assert_eq!(choose_state_dir(None, true, &env, temp, 77), PathBuf::from("C:\\tmp").join("rustyfiles-shellguard-test-77"));
-        assert_eq!(choose_state_dir(Some(Path::new("")), true, &env, temp, 77), PathBuf::from("C:\\tmp").join("rustyfiles-shellguard-test-77"));
+        assert_eq!(choose_state_dir(None, true, &env, temp, 77), PathBuf::from("C:\\tmp").join("cairrin-shellguard-test-77"));
+        assert_eq!(choose_state_dir(Some(Path::new("")), true, &env, temp, 77), PathBuf::from("C:\\tmp").join("cairrin-shellguard-test-77"));
         assert_eq!(choose_state_dir(Some(Path::new("D:\\mine")), true, &env, temp, 77), PathBuf::from("D:\\mine"));
         // Outside test mode the order is the old one.
         assert_eq!(choose_state_dir(None, false, &env, temp, 77), PathBuf::from("C:\\cfg"));
@@ -85,8 +85,8 @@ mod tests {
         let mut state = ShellStateFile::empty();
         let exe = Path::new("C:\\g\\guard.exe");
         assert_eq!(host_exe(None, &state, Some(exe)), PathBuf::from("C:\\g").join(HOST_FILE));
-        state.set_host_exe("C:\\app\\rustyfiles.exe");
-        assert_eq!(host_exe(None, &state, Some(exe)), PathBuf::from("C:\\app\\rustyfiles.exe"));
+        state.set_host_exe("C:\\app\\cairrin.exe");
+        assert_eq!(host_exe(None, &state, Some(exe)), PathBuf::from("C:\\app\\cairrin.exe"));
         assert_eq!(host_exe(Some(Path::new("X.exe")), &state, Some(exe)), PathBuf::from("X.exe"));
         assert_eq!(host_exe(None, &ShellStateFile::empty(), None), PathBuf::from(HOST_FILE));
     }

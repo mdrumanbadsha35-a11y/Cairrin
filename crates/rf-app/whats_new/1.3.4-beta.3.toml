@@ -7,38 +7,8 @@ en = "What's new in 1.3.4-beta.3"
 tr = "1.3.4-beta.3'te neler yeni"
 
 [subtitle]
-en = "Pictures in Win+V, window previews on the left island, our own emoji panel, cloud storage, and over a hundred fixes from contributors."
-tr = "Win+V'de resimler, sol adada pencere önizlemeleri, kendi emoji panelimiz, bulut depolama ve katkıcılardan yüzden fazla düzeltme."
-
-[[card]]
-icon = "keyboard"
-action = "shortcuts"
-[card.title]
-en = "Pictures in the clipboard history"
-tr = "Pano geçmişinde resimler"
-[card.text]
-en = "Win+V shows a small picture of each image you copied, so screenshots are easy to tell apart. Turn on rustyfiles' clipboard history and emoji panel in Settings › Keyboard and mouse › Shortcuts."
-tr = "Win+V kopyaladığınız her resmin küçük bir görüntüsünü gösteriyor; ekran görüntülerini ayırt etmek kolaylaştı. rustyfiles'ın pano geçmişini ve emoji panelini Ayarlar › Klavye ve fare › Kısayollar'dan açabilirsiniz."
-
-[[card]]
-icon = "sparkles"
-action = "shortcuts"
-[card.title]
-en = "Our own emoji panel on Win+."
-tr = "Win+. ile kendi emoji panelimiz"
-[card.text]
-en = "Emoji, kaomoji and symbols with a search that takes names in your language. It follows the theme and the window material, works beside Explorer too, and on Windows 10 leaves out what the font can't draw."
-tr = "Emoji, kaomoji ve semboller; kendi dilinizde arama. Temayı ve pencere malzemesini izliyor, Explorer'ın yanında da çalışıyor; Windows 10'da yazı tipinin çizemediklerini göstermiyor."
-
-[[card]]
-icon = "panel-bottom"
-action = "dock"
-[card.title]
-en = "A Dock that answers sooner"
-tr = "Daha çabuk yanıt veren bir Dock"
-[card.text]
-en = "The left island shows its apps' window previews, apps you start open in front, Start shows its apps at once, and icons that fill their square keep their whole shadow."
-tr = "Sol adadaki uygulamalar pencere önizlemesi gösteriyor, başlattığınız uygulamalar öne açılıyor, Başlat uygulamalarını hemen gösteriyor ve karesini dolduran simgeler gölgesini kaybetmiyor."
+en = "Cloud storage, archives and copies that ask, and over a hundred fixes from contributors."
+tr = "Bulut depolama, soran arşivler ve kopyalar ve katkıcılardan yüzden fazla düzeltme."
 
 [[card]]
 icon = "hard-drive"
@@ -65,5 +35,5 @@ icon = "zap"
 en = "Over a hundred fixes"
 tr = "Yüzden fazla düzeltme"
 [card.text]
-en = "A right-click no longer freezes the window, the mail, browser and calculator keys work in shell mode, and contributors fixed the Dock, tabs, search, previews and more. Thank you all."
-tr = "Sağ tık artık pencereyi dondurmuyor, kabuk modunda posta, tarayıcı ve hesap makinesi tuşları çalışıyor; katkıcılar Dock'ta, sekmelerde, aramada, önizlemelerde ve daha birçok yerde düzeltme yaptı. Hepinize teşekkürler."
+en = "A right-click no longer freezes the window, and contributors fixed tabs, search, previews and more. Thank you all."
+tr = "Sağ tık artık pencereyi dondurmuyor; katkıcılar sekmelerde, aramada, önizlemelerde ve daha birçok yerde düzeltme yaptı. Hepinize teşekkürler."

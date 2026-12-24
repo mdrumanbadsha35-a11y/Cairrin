@@ -106,7 +106,7 @@ impl Drop for PickSession {
 /// Anything else is not opened (a private security report: `--pick \\host\share\x` opened a file on another PC, sending it this user's
 /// credentials, and any local path could be opened).
 fn is_pick_pipe(pipe: &str) -> bool {
-    const PREFIX: &str = r"\\.\pipe\rustyfiles-pick-";
+    const PREFIX: &str = r"\\.\pipe\cairrin-pick-";
     pipe.len() > PREFIX.len()
         && pipe.len() < 200
         && pipe[..PREFIX.len()].eq_ignore_ascii_case(PREFIX)
@@ -397,10 +397,10 @@ mod pasted_text_tests {
 mod size_tests {
     #[test]
     fn only_a_dialogs_pipe_is_opened() {
-        assert!(super::is_pick_pipe(r"\\.\pipe\rustyfiles-pick-1234-0-0123456789abcdef0123456789abcdef"));
+        assert!(super::is_pick_pipe(r"\\.\pipe\cairrin-pick-1234-0-0123456789abcdef0123456789abcdef"));
         assert!(!super::is_pick_pipe(r"\\host\share\x"));
         assert!(!super::is_pick_pipe(r"C:\Users\me\secret.txt"));
-        assert!(!super::is_pick_pipe(r"\\.\pipe\rustyfiles-pick-..\x"));
+        assert!(!super::is_pick_pipe(r"\\.\pipe\cairrin-pick-..\x"));
         assert!(!super::is_pick_pipe(r"\\.\pipe\other"));
     }
 
@@ -760,7 +760,7 @@ mod front_retry_tests {
     fn stops_retrying_once_picker_or_another_rustyfiles_window_is_in_front() {
         assert!(!should_retry_picker_front(0, 100, false), "invalid picker hwnd");
         assert!(!should_retry_picker_front(42, 42, true), "picker itself is foreground");
-        assert!(!should_retry_picker_front(42, 99, true), "another RustyFiles window is foreground");
+        assert!(!should_retry_picker_front(42, 99, true), "another Cairrin window is foreground");
         assert!(should_retry_picker_front(42, 99, false), "host app or another app is foreground");
         assert!(should_retry_picker_front(42, 0, false), "nothing is foreground");
     }
@@ -1558,10 +1558,10 @@ mod tests {
 fn dialog_log(line: &str) {
     use std::io::Write;
     let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
-    let path = PathBuf::from(dir).join("rustyfiles").join("dialog.log");
+    let path = PathBuf::from(dir).join("cairrin").join("dialog.log");
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&path) {
-        let _ = writeln!(f, "{secs} rustyfiles[{}] app {} {line}", std::process::id(), env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(f, "{secs} Cairrin[{}] app {} {line}", std::process::id(), env!("CARGO_PKG_VERSION"));
     }
 }
 

@@ -33,8 +33,6 @@ use crate::theme::{self, Palette};
 pub enum Page {
     General,
     Appearance,
-    Dock,
-    Desktop,
     Layout,
     Files,
     FileTypes,
@@ -50,11 +48,9 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, L, &str); 17] = [
+const PAGES: [(Page, L, &str); 15] = [
     (Page::General, L::Settings, "Genel"),
     (Page::Appearance, L::Palette, "Görünüm"),
-    (Page::Dock, L::PanelBottom, "Dock"),
-    (Page::Desktop, L::Monitor, "Masaüstü"),
     (Page::Layout, L::LayoutGrid, "Sayfa düzeni"),
     (Page::Files, L::Folder, "Dosyalar ve klasörler"),
     (Page::FileTypes, L::FileType, "Dosya türleri"),
@@ -71,7 +67,7 @@ const PAGES: [(Page, L, &str); 17] = [
 ];
 
 /// The pages that are experimental: marked with a small "Deneysel" pill in the page list and "(deneysel)" in their title. The mark is
-/// NOT part of the page name in [`PAGES`], so the search and the translations still know the pages as "Dock" and "Masaüstü".
+/// NOT part of the page name in [`PAGES`], so the search and the translations still know the pages by it.
 fn experimental(page: Page) -> bool {
     // (the Dock and the desktop are no longer experimental since 1.0.7)
     matches!(page, Page::Ferry)
@@ -212,7 +208,7 @@ fn desc_short(text: &str, at: usize) -> String {
 /// The settings whose description is a warning that must stay whole (what the switch does to Windows' sign-in or asks the
 /// administrator for).
 fn never_cut(title: &str) -> bool {
-    [t!("Yönetici izni gereken özellikler"), t!("Windows kabuğu olarak rustyfiles (deneysel)")].contains(&title)
+    title == t!("Yönetici izni gereken özellikler")
 }
 
 /// The inline link is part of the same selectable string as the path or
@@ -409,10 +405,9 @@ const SEARCH_WORDS: &[(&str, &str)] = &[
     ("Başka yerden açılan klasörler", "new tab new window separate windows open folder tabs explorer win+e double click desktop yeni sekme yeni pencere ayrı pencere klasör aç sekmeler masaüstü"),
     ("Varsayılan dosya yöneticisi olarak ayarla", "default file explorer win+e replace explorer open folders varsayılan dosya gezgini explorer yerine"),
     ("Explorer'da açılan klasör pencereleri", "file explorer windows replace explorer catch dosya gezgini explorer yerine"),
-    ("Windows kabuğu olarak rustyfiles (deneysel)", "shell explorer.exe replace explorer desktop taskbar start menu kabuk masaüstü görev çubuğu başlat"),
     ("Pencere kapatılınca arka planda çalışmaya devam et", "background tray fast start win+e speed arka plan tepsi hızlı açılış"),
-    ("Windows başladığında rustyfiles'ı aç", "startup autostart boot sign in başlangıç otomatik başlat açılış"),
-    ("Oturum açıldığında rustyfiles'ı aç", "startup autostart boot sign in login başlangıç otomatik başlat açılış"),
+    ("Windows başladığında Cairrin'i aç", "startup autostart boot sign in başlangıç otomatik başlat açılış"),
+    ("Oturum açıldığında Cairrin'i aç", "startup autostart boot sign in login başlangıç otomatik başlat açılış"),
     ("Güncellemeden sonra yenilikleri göster", "whats new changelog release notes update tab page yenilikler sürüm notları güncelleme sekme"),
     ("Masaüstüne kar yağsın", "snow falling desktop wallpaper new year christmas winter flakes kar masaüstü yılbaşı снег рабочий стол новый год снежинки"),
     ("Kar tanesi sayısı", "snow flakes amount density many thick kar yoğunluk снег снежинки количество густота плотность"),
@@ -464,8 +459,6 @@ fn matching_any(all: Vec<Found>, words: &[String]) -> Vec<Found> {
         })
         // (a setting drawn twice on a page is one result)
         .filter(|f| seen.insert((f.title.clone(), f.sub)))
-        // (not one on a page this system leaves out: the Dock's on Linux)
-        .filter(|f| nav::on_this_system(f.sub))
         .collect()
 }
 
@@ -518,12 +511,11 @@ pub(crate) fn note_as(sub: Sub) {
 /// The old pages that give rows to sub-pages, and to which (in the order a sub-page shows rows from several pages). A page not in
 /// the list gives all its rows to its own sub-page (`nav::from_old`).
 const SOURCES: &[(Page, &[Sub])] = &[
-    (Page::General, &[Sub::GeneralLanguage, Sub::GeneralStartup, Sub::Tabs, Sub::ContextMenu, Sub::TwinPane, Sub::Scrolling, Sub::HyperMouse, Sub::Shortcuts, Sub::GeneralSeasonal]),
+    (Page::General, &[Sub::GeneralLanguage, Sub::GeneralStartup, Sub::Tabs, Sub::ContextMenu, Sub::TwinPane, Sub::Scrolling, Sub::Shortcuts, Sub::GeneralSeasonal]),
     (Page::Files, &[Sub::FilesView, Sub::FilesBehaviour, Sub::FilesDelete, Sub::FilesArchives, Sub::FilesCopy, Sub::FileSearch, Sub::GeneralLanguage, Sub::FilesSizes, Sub::AppearanceSidebar, Sub::Aliases]),
     (Page::Appearance, &[Sub::AppearanceTheme, Sub::AppearanceWindow, Sub::Tabs, Sub::AppearanceBars, Sub::AppearanceSidebar, Sub::FilesView, Sub::FilesPreview, Sub::AppearanceHome]),
     (Page::Advanced, &[Sub::FilesArchives, Sub::GeneralBackup, Sub::GeneralStartup, Sub::GeneralOps, Sub::FilesCopy, Sub::FilesDelete, Sub::Performance, Sub::Integration, Sub::Admin, Sub::ContextMenu, Sub::Diagnostics, Sub::Developer]),
     (Page::Look, &[Sub::LookWindow, Sub::LookContent, Sub::LookTypes]),
-    (Page::Dock, &[Sub::DockGeneral, Sub::DockLeft, Sub::DockMiddle, Sub::DockRight]),
 ];
 
 /// The subs an old page gives rows to.
@@ -574,18 +566,6 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
     match page {
         Page::General => general(p, s, cx),
         Page::Appearance => appearance(p, s, cx),
-        Page::Dock => {
-            let size = crate::dock::size_slider::control(p, s, cx);
-            let side = crate::dock::side_card::card(p, s, cx);
-            let opacity = crate::dock_page::opacity_slider(p, s, cx);
-            // a part of the dock that could not start tells the page so (a look in the background; not while the search builds pages)
-            if !collecting() {
-                crate::dock::parts_status::poll(cx);
-            }
-            // (the weather-from-position card is part of the page, directly under the weather city's row: `dock_page::page`)
-            crate::dock_page::page(p, s, Some(size), Some(side), Some(opacity))
-        }
-        Page::Desktop => crate::desktop_page::page(p, s),
         Page::Layout => layout(p, s, cx),
         Page::Files => files(p, s, cx),
         Page::FileTypes => crate::open_rules_page::page(p, s),
@@ -610,7 +590,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
 }
 
 /// The message a second launch with `--settings=<page>` sends to the running copy: this, then the page's name.
-pub const OPEN_PAGE_PREFIX: &str = "rustyfiles-settings-page:";
+pub const OPEN_PAGE_PREFIX: &str = "cairrin-settings-page:";
 
 /// The page `--settings=<name>` asks for (an unknown name: DirectLook's, what the argument was first made for).
 pub fn page_from_arg(name: &str) -> Page {
@@ -618,7 +598,6 @@ pub fn page_from_arg(name: &str) -> Page {
         "speed" => Page::Speed,
         "general" => Page::General,
         "appearance" => Page::Appearance,
-        "dock" => Page::Dock,
         "filetypes" => Page::FileTypes,
         "hypersearch" => Page::Search,
         "advanced" => Page::Advanced,
@@ -649,9 +628,6 @@ pub(crate) fn open_addons(window: &mut Window, cx: &mut App) {
 pub fn open_place(place: Place, cx: &mut App) {
     let subs = nav::subs(place.cat);
     let place = match place.sub {
-        // (a page this system leaves out, asked for by `--settings=dock` or a notice: its category instead)
-        Some(sub) if !nav::on_this_system(sub) && subs.len() == 1 => Place::sub(subs[0].sub),
-        Some(sub) if !nav::on_this_system(sub) => Place::cat(place.cat),
         None if subs.len() == 1 => Place::sub(subs[0].sub),
         _ => place,
     };
@@ -1589,8 +1565,7 @@ pub(crate) fn mark_found(title: String, window: &mut Window, cx: &mut App) {
 /// "İlgili ayarlar" at the end of a sub-page (`settings_related`): each a row with the setting's title and where it is; a click
 /// opens that sub-page with the row marked.
 fn related_rows(p: &Palette, sub: Sub) -> Vec<AnyElement> {
-    // (a link to a page this system leaves out would open an empty page: the Dock's on Linux)
-    let links: Vec<_> = crate::settings_related::related(sub).iter().copied().filter(|&(to, _)| nav::on_this_system(to)).collect();
+    let links = crate::settings_related::related(sub);
     if links.is_empty() {
         return Vec::new();
     }
@@ -1669,7 +1644,7 @@ fn confirm_reset(sub: Sub, window: &mut Window, cx: &mut App) {
                 t!("Şunlar varsayılanlarına dönecek:"),
                 count
             ),
-            t!("Diğer sayfaların ayarları, diliniz, etiketleriniz, sık kullanılanlarınız ve sekmeleriniz aynen kalır. Birkaç ayar ancak yeniden başlatılınca etkili olur; rustyfiles bunu sorar.")
+            t!("Diğer sayfaların ayarları, diliniz, etiketleriniz, sık kullanılanlarınız ve sekmeleriniz aynen kalır. Birkaç ayar ancak yeniden başlatılınca etkili olur; Cairrin bunu sorar.")
         )
     };
     crate::prompt::show(
@@ -1705,7 +1680,7 @@ fn confirm_reset_all(window: &mut Window, cx: &mut App) {
         format!(
             "{}\n\n{}",
             format!("{} {}.", t!("Bütün ayarlar varsayılanlarına dönecek:"), count),
-            t!("Diliniz, etiketleriniz, sık kullanılanlarınız ve sekmeleriniz kalır. Birkaç ayar ancak yeniden başlatılınca etkili olur; rustyfiles bunu sorar.")
+            t!("Diliniz, etiketleriniz, sık kullanılanlarınız ve sekmeleriniz kalır. Birkaç ayar ancak yeniden başlatılınca etkili olur; Cairrin bunu sorar.")
         )
     };
     crate::prompt::show(
@@ -1949,85 +1924,6 @@ fn quick_search_cards(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement
     cards
 }
 
-/// The shell switch off: Explorer is the shell again from the next sign-in.
-fn shell_off(guard: &std::path::Path) {
-    if let Err(e) = rf_win::shell_switch::set(guard, false) {
-        log::warn!("shell switch off: {e}");
-    }
-    // the user's own bare-desktop colour back in the registry (see rf-win's `desktop_colour`)
-    if let Some(dir) = crate::settings::app_dir() {
-        std::thread::spawn(move || rf_win::desktop_colour::give_back(&dir));
-    }
-}
-
-/// Warning appended to the shell-mode confirmation when `ShellAppRuntime.exe` is missing (Windows 10).
-fn shell_prompt_body(has_runtime: bool) -> String {
-    let mut body = t!("Bir sonraki oturum açışında Explorer başlamaz; masaüstü, görev çubuğu ve Başlat rustyfiles'tan gelir. Deneysel: bazı Windows parçaları (bildirimler, bazı uygulamaların açılışı) eksik kalabilir. Geri dönmek için bu anahtarı kapatıp oturumu yeniden açın; oturum açarken Shift basılı tutmak da o seferlik Explorer'ı açar.").to_string();
-    // (said on its own: people expected Explorer to close at once and did not know a sign-out is what makes the switch)
-    body.push_str("\n\n");
-    body.push_str(t!("Şimdi bir şey değişmez: Explorer siz oturumu kapatana kadar çalışmaya devam eder. Geçmek için oturumu kapatıp yeniden açın ya da bilgisayarı yeniden başlatın."));
-    if !has_runtime {
-        body.push_str("\n\n");
-        body.push_str(t!("Uyarı: Bu Windows sürümünde ShellAppRuntime.exe yok (ör. Windows 10). Explorer olmadan Windows Ayarları, Store / UWP uygulamaları ve bazı Aç / Kaydet pencereleri çalışmaz ya da donabilir; \"Explorer'ın yerine, Dock'la\" modunu kullanmanız önerilir."));
-    }
-    body
-}
-
-/// The shell switch on, asked once more first (it changes what Windows starts at the next sign-in); `then` runs after a "yes".
-fn ask_shell_on(guard: std::path::PathBuf, window: &mut Window, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
-    #[cfg(windows)]
-    let handle = window.window_handle();
-    let rx = crate::prompt::pick_rich(
-        t!("rustyfiles Windows kabuğu olsun mu?"),
-        shell_prompt_body(rf_win::shell_switch::has_shell_app_runtime()),
-        None,
-        vec![(t!("Evet, aç").into(), crate::prompt::Kind::Primary), (t!("İptal").into(), crate::prompt::Kind::Normal)],
-        window,
-        cx,
-    );
-    cx.spawn(async move |cx| {
-        if rx.await == Ok(0) {
-            let set = rf_win::shell_switch::set(&guard, true);
-            if let Err(e) = &set {
-                log::warn!("shell switch on: {e}");
-            }
-            cx.update(|cx| {
-                // the Dock is the shell then: its switch goes on with this one (issue 1085)
-                crate::dock_page::switch_on_for_shell(cx);
-                then(cx);
-                cx.refresh_windows()
-            });
-            // The switch only takes effect at the next sign-in and Explorer keeps running until then: the sign-out is offered here
-            // instead of being left for people to guess (they waited for Explorer to close).
-            #[cfg(windows)]
-            if set.is_ok() && rf_win::shell_switch::explorer_is_shell() {
-                let ask = cx.update_window(handle, |_, window, cx| {
-                    crate::prompt::pick_rich(
-                        t!("Oturumu şimdi kapatalım mı?"),
-                        t!("rustyfiles, oturumu kapatıp yeniden açtığınızda Windows kabuğu olur. Önce açık işlerinizi kaydedin.").to_string(),
-                        None,
-                        vec![(t!("Oturumu kapat").into(), crate::prompt::Kind::Primary), (t!("Sonra").into(), crate::prompt::Kind::Normal)],
-                        window,
-                        cx,
-                    )
-                });
-                if let Ok(rx) = ask
-                    && rx.await == Ok(0)
-                {
-                    cx.background_executor()
-                        .spawn(async {
-                            if let Err(e) = rf_win::dock::power::perform(rf_win::dock::power::Action::SignOut) {
-                                log::warn!("shell switch: sign out: {e:#}");
-                            }
-                        })
-                        .detach();
-                }
-            }
-        }
-    })
-    .detach();
-}
-
 /// Where a folder opened from outside goes (`launch_in_new_window`), under "How rustyfiles runs" at the top of General. It was a switch
 /// in the Tabs part ("Open folders from other programs in a new window") that people asking on Discord and GitHub could not find.
 fn launch_window_card(p: &Palette, s: &Settings) -> AnyElement {
@@ -2051,8 +1947,8 @@ fn reuse_window_card(p: &Palette, s: &Settings) -> AnyElement {
     card(
         p,
         L::AppWindow,
-        t!("rustyfiles'ı yeniden başlatmak açık pencereyi öne getirsin"),
-        Some(t!("Başlat menüsünden, bir kısayoldan ya da rustyfiles.exe ile klasör vermeden yeniden açınca, açık pencere (küçültülmüşse geri yüklenerek) öne gelir ve yeni sekme eklenmez. Yeni pencere Ctrl+N ile ya da menüden açılır.")),
+        t!("Cairrin'i yeniden başlatmak açık pencereyi öne getirsin"),
+        Some(t!("Başlat menüsünden, bir kısayoldan ya da cairrin.exe ile klasör vermeden yeniden açınca, açık pencere (küçültülmüşse geri yüklenerek) öne gelir ve yeni sekme eklenmez. Yeni pencere Ctrl+N ile ya da menüden açılır.")),
         sw("reuse-window", p, s.reuse_window_on_launch, |s, v| s.reuse_window_on_launch = v),
     )
 }
@@ -2063,29 +1959,23 @@ fn run_mode_name(m: crate::run_mode::Mode) -> &'static str {
     match m {
         Mode::Beside => t!("Explorer'ın yanında"),
         Mode::Instead => t!("Explorer'ın yerine"),
-        Mode::WithDock => t!("Explorer'ın yerine, Dock'la"),
-        Mode::Shell => t!("Windows kabuğu (deneysel)"),
     }
 }
 
-/// "How rustyfiles runs" (`run_mode`): the four set-ups people use as one choice at the top of General. Picking one sets the
+/// "How rustyfiles runs" (`run_mode`): the two set-ups people use as one choice at the top of General. Picking one sets the
 /// switches below together; they stay for fine control, and the card says "Custom" when they make no mode.
 fn run_mode_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::run_mode::{Facts, Mode};
-    let guard = std::env::current_exe().ok().and_then(|e| rf_win::shell_switch::guard_next_to(&e)).filter(|_| !rf_win::package::is_packaged());
     let facts: Facts = crate::run_mode::facts(
         s,
         crate::DEFAULT_FM.load(std::sync::atomic::Ordering::Relaxed),
         rf_win::dialogs::starts_with_windows(),
-        guard.as_ref().map(|g| rf_win::shell_switch::is_on(g)),
     );
     let now = crate::run_mode::mode_of(&facts);
     let desc = match now {
-        Some(Mode::Beside) => t!("rustyfiles bir uygulama gibi açılır; klasörler, Win+E ve Windows'un görev çubuğu Explorer'da kalır."),
-        Some(Mode::Instead) => t!("Klasörler ve Win+E rustyfiles'ta açılır; Windows'un görev çubuğu ve masaüstü kalır. rustyfiles Windows'la başlar ve arka planda bekler."),
-        Some(Mode::WithDock) => t!("Klasörler ve Win+E rustyfiles'ta açılır; Windows'un görev çubuğu yerine rustyfiles'ın Dock'u, Başlat'ı ve masaüstü gelir. Explorer arkada çalışmaya devam eder."),
-        Some(Mode::Shell) => t!("Oturum açınca Explorer hiç başlamaz; masaüstü, Dock, Başlat ve klasörler rustyfiles'tan gelir."),
-        None => t!("Anahtarlarınız (Başlangıç ve Dock ve kabuk sayfalarında) bu modlardan birine uymuyor. Bir mod seçmek onları birlikte değiştirir."),
+        Some(Mode::Beside) => t!("Cairrin bir uygulama gibi açılır; klasörler, Win+E ve Windows'un görev çubuğu Explorer'da kalır."),
+        Some(Mode::Instead) => t!("Klasörler ve Win+E Cairrin'de açılır; Windows'un görev çubuğu ve masaüstü kalır. Cairrin Windows'la başlar ve arka planda bekler."),
+        None => t!("Anahtarlarınız (Başlangıç ve Windows ile bütünleşme sayfalarında) bu modlardan birine uymuyor. Bir mod seçmek onları birlikte değiştirir."),
     };
     // one box per mode, side by side (wrapping on a narrow window); "Custom" is a box of its own, shown only while the switches make
     // no mode: it says where the window stands and is not something to pick
@@ -2113,21 +2003,18 @@ fn run_mode_card(p: &Palette, s: &Settings) -> AnyElement {
             )
     };
     let mut tiles: Vec<AnyElement> = Vec::new();
-    for m in Mode::ALL.into_iter().filter(|m| *m != Mode::Shell || guard.is_some()) {
+    for m in Mode::ALL {
         let (id, icon, line) = match m {
             Mode::Beside => ("run-mode-beside", L::AppWindow, t!("Yalnızca uygulama")),
-            Mode::Instead => ("run-mode-instead", L::FolderOpen, t!("Klasörler ve Win+E rustyfiles'ta")),
-            Mode::WithDock => ("run-mode-dock", L::PanelBottom, t!("Ayrıca Dock, Başlat ve masaüstü")),
-            Mode::Shell => ("run-mode-shell", L::Monitor, t!("Explorer hiç başlamaz")),
+            Mode::Instead => ("run-mode-instead", L::FolderOpen, t!("Klasörler ve Win+E Cairrin'de")),
         };
         let selected = now == Some(m);
-        let guard = guard.clone();
         tiles.push(
             tile(id, icon, run_mode_name(m), line, selected)
                 .when(!selected, |d| d.cursor_pointer().hover(move |st| st.bg(pp.accent.opacity(0.06))))
-                .on_click(move |_, window, cx| {
+                .on_click(move |_, _, cx| {
                     if !selected {
-                        choose_run_mode(m, facts, guard.clone(), window, cx);
+                        choose_run_mode(m, facts, cx);
                     }
                 })
                 .into_any_element(),
@@ -2137,18 +2024,16 @@ fn run_mode_card(p: &Palette, s: &Settings) -> AnyElement {
         tiles.push(tile("run-mode-custom", L::SlidersHorizontal, t!("Özel"), t!("Anahtarlar bir moda uymuyor"), true).into_any_element());
     }
     shell(p)
-        .child(card_body(p, L::AppWindow, t!("rustyfiles nasıl çalışsın").into(), Some(desc.into()), None))
-        // (equal columns, so the boxes line up: two of them a row for the four modes, three when "Custom" is a fifth)
-        .child(div().grid().grid_cols(if tiles.len() > 4 { 3 } else { 2 }).gap_2().px_4().pb_4().children(tiles))
+        .child(card_body(p, L::AppWindow, t!("Cairrin nasıl çalışsın").into(), Some(desc.into()), None))
+        // (equal columns, so the boxes line up: two for the modes, three when "Custom" is one more)
+        .child(div().grid().grid_cols(tiles.len() as u16).gap_2().px_4().pb_4().children(tiles))
         .into_any_element()
 }
 
-/// Sets what a mode of [`run_mode_card`] changes: the plain settings at once, what lives in Windows' registry off this thread, the
-/// shell switch through its own question.
-fn choose_run_mode(to: crate::run_mode::Mode, now: crate::run_mode::Facts, guard: Option<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
-    let running_as_shell = rf_win::shellhost::mode::detect() == rf_win::shellhost::ShellMode::Shell;
-    let plan = crate::run_mode::plan(to, &now, running_as_shell);
-    let apply = move |cx: &mut App| {
+/// Sets what a mode of [`run_mode_card`] changes: the plain settings at once, what lives in Windows' registry off this thread.
+fn choose_run_mode(to: crate::run_mode::Mode, now: crate::run_mode::Facts, cx: &mut App) {
+    let plan = crate::run_mode::plan(to, &now);
+    {
         settings::update(cx, |s| crate::run_mode::apply_settings(s, &plan));
         let (fm, start) = (plan.default_fm, plan.start_with_windows);
         if let (true, Ok(exe)) = (fm.is_some() || start.is_some(), std::env::current_exe().map(|e| rf_win::package::launch_path(&e))) {
@@ -2169,22 +2054,6 @@ fn choose_run_mode(to: crate::run_mode::Mode, now: crate::run_mode::Facts, guard
             });
         }
         cx.refresh_windows();
-    };
-    match (plan.shell, guard) {
-        (Some(true), Some(g)) => ask_shell_on(g, window, cx, apply),
-        (Some(false), Some(g)) => {
-            shell_off(&g);
-            apply(cx);
-        }
-        _ => apply(cx),
-    }
-    if plan.dock_kept_for_now {
-        crate::prompt::notice(
-            t!("rustyfiles nasıl çalışsın"),
-            t!("Bir sonraki oturum açışında Explorer geri gelir. O zamana kadar Dock açık kalır, çünkü şu an Explorer çalışmıyor ve Dock olmadan görev çubuğu olmazdı; sonra Dock ve kabuk sayfasından kapatabilirsiniz.").to_string(),
-            window,
-            cx,
-        );
     }
 }
 
@@ -2297,7 +2166,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Wand,
         t!("Hızlı kurulum"),
-        Some(t!("Ana Sayfa'nın başında, rustyfiles'tan en iyi şekilde yararlanmak için önerilenler")),
+        Some(t!("Ana Sayfa'nın başında, Cairrin'den en iyi şekilde yararlanmak için önerilenler")),
         button("quick-setup", p, t!("Ana Sayfa'da göster"), |_, cx| settings::update(cx, |s| s.quick_setup_closed = false)),
     ));
     v.push(card(
@@ -2635,7 +2504,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Menu,
         t!("Her zaman klasik Windows menüsü"),
-        Some(t!("Sağ tık, rustyfiles'ın menüsü yerine Windows'un klasik menüsünü açar")),
+        Some(t!("Sağ tık, Cairrin'in menüsü yerine Windows'un klasik menüsünü açar")),
         sw("always-classic", p, s.menu.always_classic, |s, v| s.menu.always_classic = v),
     ));
     // (Shift+right-click opened the classic menu until issue 833; kept as a choice, off)
@@ -2643,14 +2512,14 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Menu,
         t!("Shift+sağ tık Windows'un klasik menüsünü açsın"),
-        Some(t!("Kapalıyken Shift+sağ tık rustyfiles'ın menüsünü bütün komutlarıyla açar.")),
+        Some(t!("Kapalıyken Shift+sağ tık Cairrin'in menüsünü bütün komutlarıyla açar.")),
         sw("shift-classic", p, s.menu.shift_classic, |s, v| s.menu.shift_classic = v),
     ));
     v.push(card(
         p,
         L::Clock,
-        t!("Son kullanılanlarda rustyfiles menüsü"),
-        Some(t!("Giriş sayfasındaki son kullanılan öğelere sağ tıklayınca Windows'un menüsü yerine rustyfiles'ın menüsü açılır")),
+        t!("Son kullanılanlarda Cairrin menüsü"),
+        Some(t!("Giriş sayfasındaki son kullanılan öğelere sağ tıklayınca Windows'un menüsü yerine Cairrin'in menüsü açılır")),
         sw("home-recent-menu", p, s.menu.home_recent_own_menu, |s, v| s.menu.home_recent_own_menu = v),
     ));
     v.push(card(
@@ -2664,31 +2533,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     part_at(v.len(), Sub::Scrolling);
     v.push(section(p, t!("Kaydırma")));
     v.push(card(p, L::ChevronsUpDown, t!("Akıcı kaydırma"), None, sw("smooth", p, s.smooth_scroll, |s, v| s.smooth_scroll = v)));
-    // HyperMouse: the pointer's motion blur and shake to find, both drawn by the `--cursor-blur` helper (cursor_blur)
-    part_at(v.len(), Sub::HyperMouse);
-    v.push(cursor_blur_card(p, s, cx));
-    v.push(card(
-        p,
-        L::ScanEye,
-        t!("Sallayınca imleci büyüt"),
-        Some(t!("Mac'teki gibi: fareyi hızlıca sağa sola sallayınca imleç büyür, kaybolduğunda kolayca bulunur; durunca eski boyutuna döner.")),
-        sw("cursor-shake", p, s.cursor_shake, |s, v| s.cursor_shake = v),
-    ));
     part_at(v.len(), Sub::Shortcuts);
-    v.push(card(
-        p,
-        L::ClipboardPaste,
-        t!("Win+V ile rustyfiles pano geçmişini aç"),
-        Some(t!("rustyfiles çalışırken kopyaladıklarınızı yalnızca bellekte tutar. Kapatınca geçmiş silinir. rustyfiles kabuğunda Windows tuşunun Başlat’ı açması gerekir.")),
-        sw("clipboard-history", p, s.shell_clip_panel, |s, v| s.shell_clip_panel = v),
-    ));
-    v.push(card(
-        p,
-        L::Keyboard,
-        t!("Win+. ile rustyfiles emoji panelini aç"),
-        Some(t!("rustyfiles çalışırken Dosya Gezgini ile birlikte de kullanabilirsiniz. Pano geçmişini açmaz.")),
-        sw("emoji-panel", p, s.emoji_panel, |s, v| s.emoji_panel = v),
-    ));
     v.push(card(
         p,
         L::Keyboard,
@@ -2696,7 +2541,6 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Tab ve Shift+Tab sırayla sekme çubuğuna (Sol/Sağ sekme seçer, Enter getirir), kenar çubuğuna (klasör ağacı ya da yerler; oklar gezinir, Enter açar), sol ve sağ panele geçer. Odaklanan yer bir çerçeveyle gösterilir.")),
         sw("tab-focus-cycle", p, s.tab_focus_cycle, |s, v| s.tab_focus_cycle = v),
     ));
-    v.extend(crate::snip::settings_cards(p, s));
     // the season's decorations (seasonal.rs): the switch is always here; what it says follows the season an update turned on
     part_at(v.len(), Sub::GeneralSeasonal);
     v.push(card(
@@ -2704,138 +2548,14 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         L::Snowflake,
         t!("Yılbaşı süsleri"),
         Some(if crate::seasonal::season_now().is_some() {
-            t!("10 Aralık ile 7 Ocak arasında Dock'un adalarının üstünde kar, arama kutularında buz olur. Hareket etmez, ek bir yük getirmez.")
+            t!("10 Aralık ile 7 Ocak arasında arama kutularında buz olur. Hareket etmez, ek bir yük getirmez.")
         } else {
             t!("Şu an süslerin dönemi değil; bir sonraki dönem bir güncellemeyle gelir.")
         }),
         sw("seasonal-decor", p, s.seasonal_decor, |s, v| s.seasonal_decor = v),
     ));
-    // the Dock on its own (issues 2525, 2667): the snow on the taskbar can go while the windows keep their frost
-    v.push(card(
-        p,
-        L::PanelBottom,
-        t!("No decorations on the Dock"),
-        Some(t!("The Dock and its Start menu stay without snow and frost, while the file manager's windows and HyperSearch keep the decorations.")),
-        sw("seasonal-decor-no-dock", p, s.seasonal_decor_no_dock, |s, v| s.seasonal_decor_no_dock = v),
-    ));
     // snow falling over the desktop (seasonal.rs): its own switch, off by default, because it moves and asks for frames
-    v.push(seasonal_snow_card(p, s, cx));
     v
-}
-
-/// One falling-snow slider: which setting, its slider id (0..=4 HyperGlass, 5 and 6 the Dock's, 7..=9 the pointer
-/// blur's), its range and step. The slider's positions are the steps between the ends.
-#[derive(Clone, Copy)]
-enum SnowKnob {
-    Amount,
-    Size,
-    Speed,
-    Sway,
-}
-
-impl SnowKnob {
-    const ALL: [SnowKnob; 4] = [SnowKnob::Amount, SnowKnob::Size, SnowKnob::Speed, SnowKnob::Sway];
-
-    fn id(self) -> usize {
-        10 + self as usize
-    }
-
-    fn range(self) -> (u16, u16, u16) {
-        use crate::settings::SnowConfig;
-        match self {
-            SnowKnob::Amount => (SnowConfig::AMOUNT.0, SnowConfig::AMOUNT.1, 10),
-            SnowKnob::Size => (SnowConfig::SIZE.0, SnowConfig::SIZE.1, 5),
-            SnowKnob::Speed => (SnowConfig::SPEED.0, SnowConfig::SPEED.1, 5),
-            SnowKnob::Sway => (SnowConfig::SWAY.0, SnowConfig::SWAY.1, 5),
-        }
-    }
-
-    fn get(self, s: &Settings) -> u16 {
-        let snow = s.snow();
-        match self {
-            SnowKnob::Amount => snow.amount,
-            SnowKnob::Size => snow.size,
-            SnowKnob::Speed => snow.speed,
-            SnowKnob::Sway => snow.sway,
-        }
-    }
-
-    fn set(self, s: &mut Settings, v: u16) {
-        match self {
-            SnowKnob::Amount => s.seasonal_snow_amount = v,
-            SnowKnob::Size => s.seasonal_snow_size = v,
-            SnowKnob::Speed => s.seasonal_snow_speed = v,
-            SnowKnob::Sway => s.seasonal_snow_sway = v,
-        }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            SnowKnob::Amount => t!("Kar tanesi sayısı"),
-            SnowKnob::Size => t!("Kar tanesi boyutu"),
-            SnowKnob::Speed => t!("Düşme hızı"),
-            SnowKnob::Sway => t!("Yana salınım"),
-        }
-    }
-
-    fn desc(self) -> &'static str {
-        match self {
-            SnowKnob::Amount => t!("1920x1080 bir masaüstündeki kar tanesi sayısı. Daha büyük masaüstlerine alanına göre daha fazlası düşer, ama hiçbir zaman 320'den çok değil."),
-            SnowKnob::Size => t!("Kar tanelerinin büyüklüğü, olağan karın yüzdesi olarak."),
-            SnowKnob::Speed => t!("Karın ne kadar hızlı yağdığı, olağan karın yüzdesi olarak."),
-            SnowKnob::Sway => t!("Kar tanelerinin düşerken ne kadar yana savrulduğu. Sıfırda dümdüz düşerler."),
-        }
-    }
-
-    fn shown(self, v: u16) -> String {
-        match self {
-            SnowKnob::Amount => v.to_string(),
-            _ => crate::i18n::pct(f32::from(v)),
-        }
-    }
-}
-
-/// "Snow falling on the desktop": the switch, and its four sliders under it, shown whether the switch is on or not, so
-/// the snow can be set up before it is turned on. A step applies at once (`update_live`): the desktop reads the file
-/// again once the steps settle, as the pointer blur's sliders do.
-fn seasonal_snow_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
-    let toggle = sw("seasonal-desktop-snow", p, s.seasonal_desktop_snow, |s, v| s.seasonal_desktop_snow = v);
-    let mut rows: Vec<AnyElement> = Vec::new();
-    for knob in SnowKnob::ALL {
-        let (lo, hi, step) = knob.range();
-        let value = knob.get(s);
-        let spec = SliderSpec {
-            id: knob.id(),
-            max: ((hi - lo) / step) as u8,
-            big: 5,
-            get: std::rc::Rc::new(move |cx| ((knob.get(cx.global::<Settings>()) - lo) / step) as u8),
-            apply: std::rc::Rc::new(move |pos, cx| {
-                let v = (lo + u16::from(pos) * step).min(hi);
-                if knob.get(cx.global::<Settings>()) != v {
-                    settings::update_live(cx, move |s| knob.set(s, v));
-                }
-            }),
-            release: Some(std::rc::Rc::new(|cx| settings::update(cx, |_| {}))),
-        };
-        let control = h_flex()
-            .gap_3()
-            .items_center()
-            .child(slider_for(spec, p, ((value - lo) / step) as u8, hg_focus(cx, knob.id()), slider_dragged(cx, knob.id())))
-            .child(div().w(px(40.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(knob.shown(value)))
-            .into_any_element();
-        rows.push(sub(p, knob.title(), Some(knob.desc()), control));
-    }
-    shell(p)
-        .child(card_body(
-            p,
-            L::Snowflake,
-            t!("Masaüstüne kar yağsın").into(),
-            Some(t!("Mevsim sürdükçe duvar kâğıdının üzerine, simgelerin arkasına kar yağar. Tam ekran bir program masaüstünü kapladığında durur ve Animasyonlar ayarına uyar.").into()),
-            Some(toggle),
-        ))
-        .child(div().h(px(1.)).bg(p.divider))
-        .child(v_flex().py_1().children(rows))
-        .into_any_element()
 }
 
 /// Background tint presets (Files' "Background color").
@@ -3025,7 +2745,7 @@ fn hidden_commands_card(p: &Palette, s: &Settings) -> AnyElement {
         p,
         L::EyeOff,
         t!("Gizlenen komutlar"),
-        Some(t!("Bir komuta tıklayınca sağ tık menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Burada rustyfiles açıldığından beri menülerde görülen komutlar ve gizlenenler var.")),
+        Some(t!("Bir komuta tıklayınca sağ tık menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Burada Cairrin açıldığından beri menülerde görülen komutlar ve gizlenenler var.")),
         row.into_any_element(),
     )
 }
@@ -3193,7 +2913,7 @@ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
         // permission) they are not, and the line would be untrue. Before the engine has chosen (no window has glass yet) the mode is
         // Off and the line is left out; the page is drawn again once the glass is on the window.
         if rf_win::glass::capture_mode() == rf_win::glass::CaptureMode::Affinity {
-            notes.push(t!("Bu Windows sürümünde ya da ekran görüntüsü kenarlığı izni kapalıyken rustyfiles pencereleri ekran görüntülerinde, kayıtlarda ve ekran paylaşımında görünmez.").to_string());
+            notes.push(t!("Bu Windows sürümünde ya da ekran görüntüsü kenarlığı izni kapalıyken Cairrin pencereleri ekran görüntülerinde, kayıtlarda ve ekran paylaşımında görünmez.").to_string());
         }
         if let Some(why) = crate::glass::failure() {
             notes.push(t!("Cam başlatılamadı: {reason}. Akrilik kullanılıyor.").replace("{reason}", &why));
@@ -3504,53 +3224,6 @@ pub(crate) fn slider_for(spec: SliderSpec, p: &Palette, value: u8, focus: FocusH
     .into_any_element()
 }
 
-/// A non-interactive visual-only slider (same track & thumb as [`slider_for`], dimmed and frozen so it cannot be dragged or focused).
-pub(crate) fn slider_frozen(p: &Palette, value: u8, max: u8) -> AnyElement {
-    let frac = if max == 0 { 0.0 } else { (value.min(max) as f32) / (max as f32) };
-    div()
-        .relative()
-        .w(px(SLIDER_W))
-        .h(px(24.))
-        .flex_shrink_0()
-        .opacity(0.42)
-        .child(
-            div()
-                .absolute()
-                .left(px(THUMB / 2.0))
-                .right(px(THUMB / 2.0))
-                .top(px(10.))
-                .h(px(4.))
-                .rounded_full()
-                .bg(p.pressed)
-                .child(div().h_full().rounded_full().bg(p.text_secondary).w(relative(frac))),
-        )
-        .child(
-            div().absolute().top(px(3.)).left_0().right(px(THUMB)).h(px(THUMB)).child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(relative(frac))
-                    .size(px(THUMB))
-                    .rounded_full()
-                    .bg(p.card_bg)
-                    .border_1()
-                    .border_color(p.border)
-                    .child(div().m(px(4.)).size(px(8.)).rounded_full().bg(p.text_secondary)),
-            ),
-        )
-        .into_any_element()
-}
-
-/// Whether the slider `id` is the one being dragged right now (for the lens thumb). A flag left by a drag that ended without its mouse-up
-/// is cleared here.
-pub(crate) fn slider_dragged(cx: &App, id: usize) -> bool {
-    if !cx.has_active_drag() {
-        HG_DRAG.store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
-        return false;
-    }
-    HG_DRAG.load(std::sync::atomic::Ordering::Relaxed) == id
-}
-
 /// The focus handle of slider `i`, made at the first call.
 pub(crate) fn hg_focus(cx: &mut App, i: usize) -> FocusHandle {
     while ui(cx).hg_focus.len() <= i {
@@ -3595,130 +3268,6 @@ fn hyperglass_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
     ));
     shell(p)
         .child(card_body(p, L::Sparkles, t!("HyperGlass ayarları").into(), Some(t!("Cam görünümünü ayarlayın. Değişiklikler açık tüm pencerelerde hemen görünür.").into()), Some(reset)))
-        .child(div().h(px(1.)).bg(p.divider))
-        .child(v_flex().py_1().children(rows))
-        .into_any_element()
-}
-
-/// The pointer motion blur's sliders: which setting, its slider id (0..=4 are HyperGlass, 5 and 6 the Dock's), its range.
-#[derive(Clone, Copy)]
-enum BlurKnob {
-    Opacity,
-    Length,
-    Speed,
-}
-
-impl BlurKnob {
-    const ALL: [BlurKnob; 3] = [BlurKnob::Opacity, BlurKnob::Length, BlurKnob::Speed];
-
-    fn id(self) -> usize {
-        7 + self as usize
-    }
-
-    /// The lowest and highest value; the slider's positions are the steps of 1 between them.
-    fn range(self) -> (u8, u8) {
-        match self {
-            BlurKnob::Opacity => (5, 100),
-            BlurKnob::Length => (rf_win::cursor_blur::MIN_LENGTH, rf_win::cursor_blur::MAX_LENGTH),
-            BlurKnob::Speed => (5, 100),
-        }
-    }
-
-    fn get(self, s: &Settings) -> u8 {
-        let (lo, hi) = self.range();
-        match self {
-            BlurKnob::Opacity => s.cursor_blur_opacity,
-            BlurKnob::Length => s.cursor_blur_length,
-            BlurKnob::Speed => s.cursor_blur_speed,
-        }
-        .clamp(lo, hi)
-    }
-
-    fn set(self, s: &mut Settings, v: u8) {
-        match self {
-            BlurKnob::Opacity => s.cursor_blur_opacity = v,
-            BlurKnob::Length => s.cursor_blur_length = v,
-            BlurKnob::Speed => s.cursor_blur_speed = v,
-        }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            BlurKnob::Opacity => t!("Opaklık"),
-            BlurKnob::Length => t!("İz uzunluğu"),
-            BlurKnob::Speed => t!("Başlangıç hızı"),
-        }
-    }
-
-    fn desc(self) -> &'static str {
-        match self {
-            BlurKnob::Opacity => t!("İmlece en yakın kopyanın ne kadar belirgin olacağı."),
-            BlurKnob::Length => t!("İzin imlecin yolunu kaç milisaniye geriden izleyeceği. Uzun iz daha çok bulanık görünür."),
-            BlurKnob::Speed => t!("İzin hangi hızdan sonra başlayacağı, saniyede santimetre. Yavaş harekette iz olmaz."),
-        }
-    }
-
-    fn shown(self, v: u8) -> String {
-        match self {
-            BlurKnob::Opacity => crate::i18n::pct(f32::from(v)),
-            BlurKnob::Length => format!("{v} ms"),
-            BlurKnob::Speed => v.to_string(),
-        }
-    }
-}
-
-/// "Pointer motion blur": the switch, and while it is on its three sliders (see cursor_blur). With the Dock off this process owns the
-/// helper and steps apply at once (the helper gets them on its input and uses them from the next frame). With the Dock on its process
-/// owns the helper and hears of a step when the file is written, 400 ms after the slider rests or when it is let go (`update_live`,
-/// then `dock::control::Keys` makes the dock read the file again).
-fn cursor_blur_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
-    let title = t!("İmleç hareket bulanıklığı");
-    let desc = t!("Fare hızlı hareket ederken imlecin arkasında, kendi resminin soluklaşan kopyalarından bir iz. Bütün ekranlarda ve her programda. Tam ekran oyunlarda ve sunumlarda çizilmez.");
-    let toggle = sw("cursor-blur", p, s.cursor_blur, |s, v| s.cursor_blur = v);
-    if !s.cursor_blur {
-        // the sliders and the hide row below only draw while the switch is on: note them for the search all the same, so
-        // "trail length" finds its row before the feature is ever turned on (issue 3448)
-        if collecting() {
-            for knob in BlurKnob::ALL {
-                note_setting(knob.title(), Some(knob.desc()));
-            }
-            note_setting(t!("Hızlıyken gerçek imleci gizle"), Some(t!("Fare çok hızlı giderken imleç gizlenir, yalnızca bulanıklık görünür; yavaşlayınca ya da durunca hemen geri gelir.")));
-        }
-        return card(p, L::MousePointer, title, Some(desc), toggle);
-    }
-    let mut rows: Vec<AnyElement> = Vec::new();
-    for knob in BlurKnob::ALL {
-        let (lo, hi) = knob.range();
-        let value = knob.get(s);
-        let spec = SliderSpec {
-            id: knob.id(),
-            max: hi - lo,
-            big: 10,
-            get: std::rc::Rc::new(move |cx| knob.get(cx.global::<Settings>()) - lo),
-            apply: std::rc::Rc::new(move |pos, cx| {
-                let v = (lo + pos).min(hi);
-                if knob.get(cx.global::<Settings>()) != v {
-                    settings::update_live(cx, move |s| knob.set(s, v));
-                }
-            }),
-            release: Some(std::rc::Rc::new(|cx| settings::update(cx, |_| {}))),
-        };
-        let control = h_flex()
-            .gap_3()
-            .items_center()
-            .child(slider_for(spec, p, value - lo, hg_focus(cx, knob.id()), slider_dragged(cx, knob.id())))
-            .child(div().w(px(40.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(knob.shown(value)))
-            .into_any_element();
-        rows.push(sub(p, knob.title(), Some(knob.desc()), control));
-    }
-    rows.push(sub(
-        p,
-        t!("Hızlıyken gerçek imleci gizle"),
-        Some(t!("Fare çok hızlı giderken imleç gizlenir, yalnızca bulanıklık görünür; yavaşlayınca ya da durunca hemen geri gelir.")),
-        sw("cursor-blur-hide", p, s.cursor_blur_hide, |s, v| s.cursor_blur_hide = v),
-    ));
-    shell(p)
-        .child(card_body(p, L::MousePointer, title.into(), Some(desc.into()), Some(toggle)))
         .child(div().h(px(1.)).bg(p.divider))
         .child(v_flex().py_1().children(rows))
         .into_any_element()
@@ -4044,7 +3593,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::Image,
             t!("Uygulama simgesi"),
-            Some(t!("Başlat menüsündeki, masaüstündeki ve görev çubuğuna sabitlenmiş rustyfiles kısayollarının simgesi. Güncellemelerden sonra da kalır.")),
+            Some(t!("Başlat menüsündeki, masaüstündeki ve görev çubuğuna sabitlenmiş Cairrin kısayollarının simgesi. Güncellemelerden sonra da kalır.")),
             h_flex()
                 .gap_2()
                 .child(button("app-icon-pick", p, t!("Seç…"), |window, cx| crate::app_icon::pick(window, cx)))
@@ -5092,7 +4641,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Image,
         t!("Yüklenirken Windows simgeleri"),
-        Some(t!("Bir öğenin kendi resmi gelene kadar ve önizleme bölmesinde, rustyfiles'ın simgeleri yerine Windows'un o türün simgesi gösterilir (klasörün, dosya türünün, kişiselleştirilmiş simgenin)")),
+        Some(t!("Bir öğenin kendi resmi gelene kadar ve önizleme bölmesinde, Cairrin'in simgeleri yerine Windows'un o türün simgesi gösterilir (klasörün, dosya türünün, kişiselleştirilmiş simgenin)")),
         Some(dropdown("win-icons", p, s.windows_placeholder_icons, placeholder_choices(), |s, v| s.windows_placeholder_icons = v)),
         move || {
             vec![sub(
@@ -6310,7 +5859,7 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Eye,
         t!("DirectLook'u kullan"),
-        Some(t!("Boşluk ile önizleme. Ayrı bir program olarak çalışır: rustyfiles'ı yavaşlatmaz, biri kapanınca öteki etkilenmez.")),
+        Some(t!("Boşluk ile önizleme. Ayrı bir program olarak çalışır: Cairrin'i yavaşlatmaz, biri kapanınca öteki etkilenmez.")),
         switch("dl-enabled", p, enabled, move |_, cx| {
             settings::update(cx, |s| s.directlook_enabled = !enabled);
             if enabled {
@@ -6391,13 +5940,13 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Monitor,
         t!("Explorer ve masaüstünde de Boşluk ile önizle"),
-        Some(t!("DirectLook arka planda çalışır ve Windows başladığında açılır (bildirim alanında simge); rustyfiles kapalıyken de")),
+        Some(t!("DirectLook arka planda çalışır ve Windows başladığında açılır (bildirim alanında simge); Cairrin kapalıyken de")),
         switch("look-wide", p, l.look_system_wide, {
             let on = l.look_system_wide;
             move |_, cx| {
                 look_update(cx, |s| s.look_system_wide = !on);
                 if let Some((exe, args)) = crate::look::ipc::start_with_windows_command() {
-                    if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLook", &exe, &args, !on) {
+                    if let Err(e) = rf_win::dialogs::set_start_with_windows_as(crate::look::RUN_ENTRY, &exe, &args, !on) {
                         log::warn!("DirectLook start with Windows: {e}");
                     }
                 }
@@ -6444,7 +5993,7 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::AppWindow,
             t!("Bildirim alanında DirectLook simgesi"),
-            Some(t!("rustyfiles arka planda çalışırken gösterilmez: tek simge rustyfiles'ınkidir")),
+            Some(t!("Cairrin arka planda çalışırken gösterilmez: tek simge Cairrin'ınkidir")),
             lsw("look-tray", p, l.look_tray_icon, |s, v| s.look_tray_icon = v),
         ),
         card(p, L::MousePointerClick, t!("Açılınca pencereyi odakla"), Some(t!("Kapalıyken klavye Explorer'da kalır: oklarla dosyalar arasında gezinilir")), lsw("look-focus", p, l.look_focus_on_open, |s, v| s.look_focus_on_open = v)),
@@ -6616,10 +6165,8 @@ mod ext_tests {
         assert_eq!(&shown[at..], "Devamı");
     }
 
-    /// The Dock's "Dock settings" opened DirectLook's page while rustyfiles ran: the page's name has to reach the running copy.
     #[test]
     fn a_settings_page_is_known_by_its_argument() {
-        assert_eq!(super::page_from_arg("dock"), super::Page::Dock);
         assert_eq!(super::page_from_arg("addons"), super::Page::Addons);
         assert_eq!(super::page_from_arg(""), super::Page::Look);
     }
@@ -6661,8 +6208,8 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         card(
             p,
             L::FileArchive,
-            t!("Arşivleri rustyfiles ile aç"),
-            Some(t!("Zip, 7z, rar, tar için varsayılan uygulama Windows'ta seçilir. Açılan sayfada rustyfiles'ı varsayılan yapın.")),
+            t!("Arşivleri Cairrin ile aç"),
+            Some(t!("Zip, 7z, rar, tar için varsayılan uygulama Windows'ta seçilir. Açılan sayfada Cairrin'i varsayılan yapın.")),
             button("dfm-arch", p, t!("Varsayılan uygulamalar"), |_, _| {
                 let page = format!("ms-settings:defaultapps?registeredAppUser={}", rf_win::default_fm::APP_NAME);
                 if let Err(e) = rf_win::shell::open(std::path::Path::new(&page)) {
@@ -6694,7 +6241,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::Power,
             // (Linux: an autostart entry, read by the desktop at sign-in; see rf-linux `dialogs::set_start_with_windows`)
-            if cfg!(target_os = "linux") { t!("Oturum açıldığında rustyfiles'ı aç") } else { t!("Windows başladığında rustyfiles'ı aç") },
+            if cfg!(target_os = "linux") { t!("Oturum açıldığında Cairrin'i aç") } else { t!("Windows başladığında Cairrin'i aç") },
             None,
             switch("start-win", p, start_on, move |window, _| {
                 if let Ok(exe) = std::env::current_exe().map(|e| rf_win::package::launch_path(&e)) {
@@ -6727,7 +6274,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::Bell,
             t!("Uzun işlemler bitince bildirim göster"),
-            Some(t!("Kopyalama, taşıma, sıkıştırma 10 saniyeden uzun sürdüyse ve rustyfiles önde değilse")),
+            Some(t!("Kopyalama, taşıma, sıkıştırma 10 saniyeden uzun sürdüyse ve Cairrin önde değilse")),
             sw("notify-ops", p, s.notify_long_ops, |s, v| s.notify_long_ops = v),
         ),
         card(
@@ -6869,7 +6416,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::AppWindow,
             t!("Varsayılan dosya yöneticisi olarak ayarla"),
-            Some(t!("Klasörler, Win+E ve Dosya Gezgini'nin kendisi (aramadan ya da kısayolundan açılsa da) rustyfiles ile açılır. Yalnızca bu kullanıcı için; istediğiniz an geri alınır.")),
+            Some(t!("Klasörler, Win+E ve Dosya Gezgini'nin kendisi (aramadan ya da kısayolundan açılsa da) Cairrin ile açılır. Yalnızca bu kullanıcı için; istediğiniz an geri alınır.")),
             switch("dfm", p, dfm_on, move |window, _| {
                 let exe = std::env::current_exe().map(|e| rf_win::package::launch_path(&e).display().to_string()).unwrap_or_default();
                 std::thread::spawn(move || {
@@ -6887,7 +6434,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::ExternalLink,
             t!("Explorer'da açılan klasör pencereleri"),
-            Some(t!("Diskteki bir klasörü gösteren yeni bir Explorer penceresi, onu kim açmış olursa olsun (bir program ya da siz) kapanır ve aynı yer rustyfiles'ta açılır. Bu Bilgisayar ve Denetim Masası gibi disk dışı yerler Explorer'da kalır. rustyfiles çalışırken geçerlidir.")),
+            Some(t!("Diskteki bir klasörü gösteren yeni bir Explorer penceresi, onu kim açmış olursa olsun (bir program ya da siz) kapanır ve aynı yer Cairrin'de açılır. Bu Bilgisayar ve Denetim Masası gibi disk dışı yerler Explorer'da kalır. Cairrin çalışırken geçerlidir.")),
             sw("catch-explorer", p, s.catch_explorer_windows, |s, v| s.catch_explorer_windows = v),
         ),
     ]);
@@ -6902,7 +6449,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::ShieldCheck,
             t!("Yönetici izni gereken özellikler"),
-            Some(t!("Açınca Windows bir kez yönetici izni sorar; ondan sonra yönetici izni gereken özellikler sormadan çalışır. Kapalıyken rustyfiles hiçbir zaman yönetici izni istemez. Kapatınca yapılan her şey geri alınır.")),
+            Some(t!("Açınca Windows bir kez yönetici izni sorar; ondan sonra yönetici izni gereken özellikler sormadan çalışır. Kapalıyken Cairrin hiçbir zaman yönetici izni istemez. Kapatınca yapılan her şey geri alınır.")),
             switch("admin-helper", p, on, move |window, cx| {
                 if !crate::admin_helper::busy() {
                     crate::admin_helper::toggle(!on, cx);
@@ -6920,39 +6467,16 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         }
         out.push(row.into_any_element());
     }
-    // rustyfiles as the Windows shell from the next sign-in (experimental): the per-user Winlogon Shell value names the guard, which
-    // gives Explorer back on its own when the shell cannot run (rf_win::shell_switch). Only an installed copy has the guard.
-    part_at(out.len(), Sub::Integration);
-    // (not in the Store edition: Winlogon would have to start the guard from the package's folder, which changes with every Store
-    // update, and a sign-in whose shell is gone falls back to Explorer only through that same guard)
-    if let Some(guard) = std::env::current_exe().ok().and_then(|e| rf_win::shell_switch::guard_next_to(&e)).filter(|_| !rf_win::package::is_packaged()) {
-        let on = rf_win::shell_switch::is_on(&guard);
-        out.push(card(
-            p,
-            L::Monitor,
-            t!("Windows kabuğu olarak rustyfiles (deneysel)"),
-            Some(t!("Bir sonraki oturum açışından itibaren Explorer yerine rustyfiles'ın masaüstü, dock'u ve Başlat'ı açılır. Kapatıp oturumu yeniden açınca Explorer geri gelir. Bir sorun olursa ya da oturum açarken Shift basılı tutulursa Explorer kendiliğinden açılır.")),
-            switch("shell-switch", p, on, move |window, cx| {
-                let guard = guard.clone();
-                if on {
-                    shell_off(&guard);
-                    window.refresh();
-                    return;
-                }
-                ask_shell_on(guard, window, cx, |_| {});
-            }),
-        ));
-    }
     // another program is the folder handler for this user (Discord, 2026-11-29: File Pilot's leftover entry, its program gone, made
     // every folder answer "Application not found", and it also wins over the switch above): said, with a way to take its place
     if let Some(other) = rf_win::default_fm::other_folder_handler(rf_win::default_fm::CLASSES) {
         let who = other.program.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| other.command.clone());
-        let mut text = t!("{program} klasörleri açan program olarak kayıtlı: Windows klasörleri onunla açar, rustyfiles'ın varsayılan dosya yöneticisi ayarı geçerli olmaz.").replace("{program}", &who);
+        let mut text = t!("{program} klasörleri açan program olarak kayıtlı: Windows klasörleri onunla açar, Cairrin'in varsayılan dosya yöneticisi ayarı geçerli olmaz.").replace("{program}", &who);
         if !other.program_exists {
             text.push(' ');
             text.push_str(t!("Bu program artık bulunamıyor, bu yüzden klasörler açılmıyor olabilir (\"Uygulama bulunamadı\")."));
         }
-        let take = button("dfm-take-over", p, t!("Yine de rustyfiles kullansın"), |window, _| {
+        let take = button("dfm-take-over", p, t!("Yine de Cairrin kullansın"), |window, _| {
             let exe = std::env::current_exe().map(|e| rf_win::package::launch_path(&e).display().to_string()).unwrap_or_default();
             std::thread::spawn(move || {
                 let classes = rf_win::default_fm::CLASSES;
@@ -6974,16 +6498,16 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     // (issue 4165: Smart App Control blocks the unsigned dialog DLL inside browsers, so the card says so while it is on)
     let dialogs_desc: String = {
         let base = if has_dll {
-            t!("Uygulamaların dosya açma, kaydetme ve klasör seçme pencereleri rustyfiles ile açılır. Pencereye kendi seçeneklerini ekleyen uygulamalarda Windows'un penceresi açılır. Açık uygulamalarda, yeniden başlatınca geçerli olur.")
+            t!("Uygulamaların dosya açma, kaydetme ve klasör seçme pencereleri Cairrin ile açılır. Pencereye kendi seçeneklerini ekleyen uygulamalarda Windows'un penceresi açılır. Açık uygulamalarda, yeniden başlatınca geçerli olur.")
         } else {
-            t!("rustyfiles_dialog.dll bulunamadı: rustyfiles'ı kurulum betiğiyle kurun.")
+            t!("rustyfiles_dialog.dll bulunamadı: Cairrin'i kurulum betiğiyle kurun.")
         };
-        if rf_win::smart_app_control::is_on() { format!("{base} {}", t!("Akıllı Uygulama Denetimi açık: rustyfiles imzalanana kadar tarayıcılarda indirmeler engellenebilir.")) } else { base.to_string() }
+        if rf_win::smart_app_control::is_on() { format!("{base} {}", t!("Akıllı Uygulama Denetimi açık: Cairrin imzalanana kadar tarayıcılarda indirmeler engellenebilir.")) } else { base.to_string() }
     };
     out.push(card(
         p,
         L::FolderOpen,
-        t!("Aç / Kaydet pencerelerinde rustyfiles"),
+        t!("Aç / Kaydet pencerelerinde Cairrin"),
         Some(dialogs_desc.as_str()),
         switch("dlg", p, dialogs_on, move |window, _| {
             if !has_dll && !dialogs_on {
@@ -7120,7 +6644,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::SquareTerminal,
             t!("Betikler açık klasörleri okuyabilsin"),
-            Some(t!("\"rustyfiles --state\" açık pencereleri, sekmelerin klasörlerini ve seçimi JSON olarak yazar. Yalnızca bu Windows kullanıcısının programları okuyabilir; hiçbir şey değiştirilemez.")),
+            Some(t!("\"Cairrin --state\" açık pencereleri, sekmelerin klasörlerini ve seçimi JSON olarak yazar. Yalnızca bu Windows kullanıcısının programları okuyabilir; hiçbir şey değiştirilemez.")),
             sw("state-api", p, s.state_api, |s, v| s.state_api = v),
         ),
     ]);
@@ -7130,7 +6654,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::ScrollText,
             t!("Günlük dosyası"),
-            Some(t!("Uyarılar ve hatalar rustyfiles.log dosyasına yazılır (en çok 1 MB; dolunca eskisi .old olur). Bir sorunu bildirirken eklenebilir.")),
+            Some(t!("Uyarılar ve hatalar cairrin.log dosyasına yazılır (en çok 1 MB; dolunca eskisi .old olur). Bir sorunu bildirirken eklenebilir.")),
             button("log-open", p, t!("Klasörde göster"), |_, cx| {
                 if let Some(path) = crate::logfile::path() {
                     // (after this window's own update: a window cannot be given a tab while it handles the click, and a second
@@ -7146,9 +6670,10 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     out
 }
 
-pub(crate) fn open_url(url: &'static str) {
+pub(crate) fn open_url(url: &str) {
+    let url = url.to_string();
     std::thread::spawn(move || {
-        let _ = rf_win::shell::open(std::path::Path::new(url));
+        let _ = rf_win::shell::open(std::path::Path::new(&url));
     });
 }
 
@@ -7162,7 +6687,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::StoreUpdate => t!("Microsoft Store'da yeni sürüm var.").to_string(),
         State::Idle => t!("Güncellemeler GitHub'dan gelir.").to_string(),
         State::Checking => t!("Denetleniyor…").to_string(),
-        State::UpToDate => t!("rustyfiles güncel.").to_string(),
+        State::UpToDate => t!("Cairrin güncel.").to_string(),
         State::Available(v) => format!("{} {v}", t!("Yeni sürüm var:")),
         // (the percent sign where the language puts it: issue 1114, "%85" in a language that writes "85%")
         State::Downloading(v, pct) => format!("{} {v} · {}", t!("İndiriliyor:"), crate::i18n::pct(*pct as f32)),
@@ -7171,7 +6696,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Failed(e) => format!("{} {e}", t!("Denetlenemedi:")),
     };
     let control = match state {
-        State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
+        State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(&format!("{}/releases", crate::installer::REPO.unwrap_or_default()))),
         // (the app's own page in the Store, Store ID 9N240DPGLG00: its updates are offered there)
         State::Store => h_flex()
             .gap_2()
@@ -7305,25 +6830,15 @@ fn download_update_now(cx: &mut App) {
     .detach();
 }
 
-const REPO_URL: &str = "https://github.com/gelenmedya/rustyfiles";
-const SITE_URL: &str = "https://rustyfiles.com";
-pub(crate) const DISCORD_URL: &str = "https://discord.gg/rustyfiles";
-pub(crate) const SOURCEFORGE_REVIEW_URL: &str = "https://sourceforge.net/projects/rustyfiles/reviews/";
-pub(crate) const STORE_REVIEW_URL: &str = "ms-windows-store://review/?ProductId=9N240DPGLG00";
-const REDDIT_URL: &str = "https://www.reddit.com/r/rustyfilesapp/";
-const ISSUES_URL: &str = "https://github.com/gelenmedya/rustyfiles/issues/new";
-const IDEAS_URL: &str = "https://github.com/gelenmedya/rustyfiles/discussions/categories/ideas";
+/// The project Cairrin is made from (MIT): named in About, as its licence asks for the notice to be kept.
+const ORIGIN_URL: &str = "https://github.com/gelenmedya/rustyfiles";
 
 /// The bug form on GitHub with what a reporter rarely writes and we always ask for filled in: the version and build, and the
 /// setup around it (Windows build, architecture, scale, mode, material, language). Many reports waited for a "which version?"
 /// round trip (2026-12-23: 32 open issues lacked exactly this). The log and paths are left out on purpose: they name the person's
 /// folders, and nothing of them is sent without being seen; the person reads and edits every field before posting.
-fn bug_report_url(window: &Window, cx: &App) -> String {
+fn bug_report_url(repo: &str, window: &Window, cx: &App) -> String {
     let s = cx.global::<Settings>();
-    // (the Dock page and its switch are Windows only; elsewhere rustyfiles is always the file manager)
-    #[cfg(windows)]
-    let mode = crate::dock_page::run_mode_words(s);
-    #[cfg(not(windows))]
     let mode = "file manager";
     let setup = setup_line(
         rf_win::osver::is_win11(),
@@ -7334,7 +6849,7 @@ fn bug_report_url(window: &Window, cx: &App) -> String {
         &format!("{:?}", s.backdrop),
         crate::i18n::active().code(),
     );
-    bug_report_url_with(&crate::installer::version_full(), &setup)
+    bug_report_url_with(repo, &crate::installer::version_full(), &setup)
 }
 
 /// "Windows 11, build 26300, x86_64, 150 %, shell mode, Glass, tr": one line, in English, as the form's other fields are. Pure.
@@ -7344,8 +6859,8 @@ fn setup_line(win11: bool, build: u32, arch: &str, scale_pct: u32, mode: &str, m
 
 /// The address of the bug form with its `version` and `windows` fields set (GitHub fills issue-form fields from query
 /// parameters named after their ids). Pure.
-fn bug_report_url_with(version: &str, setup: &str) -> String {
-    format!("{ISSUES_URL}?template=bug_report.yml&version={}&windows={}", query_value(version), query_value(setup))
+fn bug_report_url_with(repo: &str, version: &str, setup: &str) -> String {
+    format!("{repo}/issues/new?template=bug_report.yml&version={}&windows={}", query_value(version), query_value(setup))
 }
 
 /// Percent-encodes everything but unreserved URL characters, so spaces, "·" and "%" survive the trip. Pure.
@@ -7360,7 +6875,6 @@ fn query_value(v: &str) -> String {
     }
     out
 }
-const RELEASES_URL: &str = "https://github.com/gelenmedya/rustyfiles/releases";
 
 /// The About page's top: the logo beside the name (the brand wordmark, as on rustyfiles.com and the speed test card), drawn once per
 /// theme at twice its size so it stays sharp up to 200 % scaling.
@@ -7392,7 +6906,7 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     let pp = *p;
     let s = cx.global::<Settings>().clone();
     // the Store edition is updated by the Store: the switches for our own updates have nothing to switch there
-    let own_updates: Vec<AnyElement> = if rf_win::package::is_packaged() {
+    let own_updates: Vec<AnyElement> = if rf_win::package::is_packaged() || crate::installer::REPO.is_none() {
         Vec::new()
     } else {
         vec![
@@ -7431,26 +6945,10 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         card(
             p,
             L::FolderOpen,
-            "rustyfiles",
+            "Cairrin",
             Some(&version),
-            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustyfiles {ver}")))),
+            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Cairrin {ver}")))),
         ),
-        update_card(p, &s),
-        section(p, "GitHub"),
-        link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
-        link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
-        link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir"), Some(t!("Sürüm ve sistem bilgileri forma eklenir; göndermeden önce görüp değiştirebilirsin.")), |window, cx| {
-            let url = bug_report_url(window, cx);
-            std::thread::spawn(move || {
-                let _ = rf_win::shell::open(std::path::Path::new(&url));
-            });
-        }),
-        link_row(p, "gh-idea", L::Sparkles, t!("Öneride bulun"), None, |_, _| open_url(IDEAS_URL)),
-        link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, |_, _| open_url(RELEASES_URL)),
-        section(p, t!("Topluluk")),
-        link_row(p, "site", L::Globe, t!("Web sitesi"), Some("rustyfiles.com"), |_, _| open_url(SITE_URL)),
-        link_row(p, "discord", L::Users, t!("Discord sunucusu"), Some(t!("Soru sor, fikir paylaş, yeni sürümlerden haberdar ol.")), |_, _| open_url(DISCORD_URL)),
-        link_row(p, "reddit", L::MessageCircle, "Reddit", Some("r/rustyfilesapp"), |_, _| open_url(REDDIT_URL)),
         div()
             .px_1()
             .text_xs()
@@ -7466,6 +6964,7 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             }
         }),
         section(p, t!("Açık kaynak")),
+        link_row(p, "origin", L::Heart, "rustyfiles", Some("Özer Güzel (gelenmedya) · MIT"), |_, _| open_url(ORIGIN_URL)),
         link_row(
             p,
             "icons8-credit",
@@ -7531,8 +7030,24 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             });
         }));
     }
-    // (after the update card: the wordmark, the version, the update card)
-    v.splice(3..3, own_updates);
+    // (after the wordmark and the version; what needs a repository only when there is one)
+    let mut after = Vec::new();
+    if let Some(repo) = crate::installer::REPO {
+        after.push(update_card(p, &s));
+        after.extend(own_updates);
+        after.push(section(p, "GitHub"));
+        after.push(link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), None, move |_, _| open_url(repo)));
+        after.push(link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir"), Some(t!("Sürüm ve sistem bilgileri forma eklenir; göndermeden önce görüp değiştirebilirsin.")), move |window, cx| {
+            let url = bug_report_url(repo, window, cx);
+            std::thread::spawn(move || {
+                let _ = rf_win::shell::open(std::path::Path::new(&url));
+            });
+        }));
+        after.push(link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, move |_, _| open_url(&format!("{repo}/releases"))));
+    } else {
+        after.extend(own_updates);
+    }
+    v.splice(2..2, after);
     v
 }
 
@@ -7607,7 +7122,7 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
             0 => pick(owner, &title, Pick::File { filters: &f(&images) }),
             1 | 4 | 5 | 6 => pick(owner, &title, Pick::File { filters: &f(&exe) }),
             7 => pick(owner, &title, Pick::File { filters: &[("QuickLook", "QuickLook.exe")] }),
-            2 => pick(owner, &title, Pick::Save { filters: &f(&toml), default_name: "rustyfiles-ayarlar.toml" }),
+            2 => pick(owner, &title, Pick::Save { filters: &f(&toml), default_name: "cairrin-ayarlar.toml" }),
             _ => pick(owner, &title, Pick::File { filters: &f(&toml) }),
         };
         let _ = tx.send(r);
@@ -7678,9 +7193,9 @@ fn pick_into(window: &mut Window, cx: &mut App, title: &str, target: PickTarget)
                 // (Ferry's three switches are one line)
                 what.dedup();
                 if dialogs_on {
-                    what.push(t!("rustyfiles'ın Aç / Kaydet pencereleri").to_string());
+                    what.push(t!("Cairrin'in Aç / Kaydet pencereleri").to_string());
                 }
-                let message = format!("{}\n\n• {}", t!("Bu dosya rustyfiles'ın çalıştıracağı programları da değiştiriyor. Yalnızca dosyaya güveniyorsan al:"), what.join("\n• "));
+                let message = format!("{}\n\n• {}", t!("Bu dosya Cairrin'in çalıştıracağı programları da değiştiriyor. Yalnızca dosyaya güveniyorsan al:"), what.join("\n• "));
                 // The question goes to the window the click came from first (issue 2635): after the file dialog closes there
                 // may be no active window, and the import then ended here without asking or saying anything.
                 let mut asked = None;
@@ -7990,7 +7505,7 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
 #[cfg(test)]
 mod search_tests {
     use super::{COLLECT, COLLECT_AT, Found, matching};
-    use crate::settings_nav::{Cat, Sub};
+    use crate::settings_nav::Sub;
     use crate::settings::Settings;
     use crate::theme::Palette;
 
@@ -8029,33 +7544,31 @@ mod search_tests {
         assert_eq!(titles("şeffaf"), vec!["Düz arka plan"]);
     }
 
-    /// Issue 4694: "weather" found the whole "Start, search, weather" page through its blurb, in page order, with the one weather
-    /// setting at the bottom. The settings that name the words themselves come first; the page's others still follow.
+    /// Issue 4694: a word of a page's blurb found the whole page, in page order, with the one setting that names it at the bottom. The settings that name the words themselves come first; the page's others still follow.
     #[test]
     fn a_setting_that_names_the_words_comes_before_those_its_page_names() {
-        let f = |title: &str| Found { title: title.into(), desc: None, sub: Sub::DockLeft, expander: None };
-        let all = vec![f("Başlat düğmesi"), f("Arama kutusu"), f("Hava durumu şehri")];
-        let titles = matching(all, "weather").into_iter().map(|f| f.title).collect::<Vec<_>>();
-        assert_eq!(titles.first().map(String::as_str), Some("Hava durumu şehri"), "{titles:?}");
+        let f = |title: &str| Found { title: title.into(), desc: None, sub: Sub::FilesDelete, expander: None };
+        let all = vec![f("Silmeden önce sor"), f("F2 ile yeniden adlandır"), f("Geri Dönüşüm Kutusu'na taşı")];
+        let titles = matching(all, "geri dönüşüm").into_iter().map(|f| f.title).collect::<Vec<_>>();
+        assert_eq!(titles.first().map(String::as_str), Some("Geri Dönüşüm Kutusu'na taşı"), "{titles:?}");
         assert_eq!(titles.len(), 3, "the page's other settings are still found: {titles:?}");
     }
 
     /// Issue 3448: a setting is found by the name of the sub-page it lives on, although its own title and description never
-    /// spell that name ("HyperMouse" found nothing), and by the page's blurb words too.
+    /// spell that name, and by the page's blurb words too.
     #[test]
     fn settings_are_found_by_the_name_of_their_page() {
         let f = |title: &str, sub: Sub| Found { title: title.into(), desc: None, sub, expander: None };
-        let all = vec![f("İmleç hareket bulanıklığı", Sub::HyperMouse), f("Sallayınca imleci büyüt", Sub::HyperMouse), f("Akıcı kaydırma", Sub::Scrolling), f("Kısayollar", Sub::Shortcuts)];
+        let all = vec![f("Web araması", Sub::HyperSearch), f("Son aramalar", Sub::HyperSearch), f("Akıcı kaydırma", Sub::Scrolling), f("Kısayollar", Sub::Shortcuts)];
         let titles = |q: &str| matching(all.clone(), q).into_iter().map(|f| f.title).collect::<Vec<_>>();
-        assert_eq!(titles("HyperMouse"), vec!["İmleç hareket bulanıklığı", "Sallayınca imleci büyüt"]);
-        assert_eq!(titles("hyper mouse"), vec!["İmleç hareket bulanıklığı", "Sallayınca imleci büyüt"]);
+        assert_eq!(titles("HyperSearch"), vec!["Web araması", "Son aramalar"]);
         // the blurb of the page counts: its words find the page's settings
-        assert!(titles("sallayınca büyüyen").contains(&"İmleç hareket bulanıklığı".to_string()));
+        assert!(titles("yer imleri").contains(&"Son aramalar".to_string()));
         // "Scrolling and mouse" is the page's English name: the one setting on it is found by it and by "fare" in Turkish
         assert_eq!(titles("kaydırma ve fare"), vec!["Akıcı kaydırma"]);
         assert!(titles("mouse").contains(&"Akıcı kaydırma".to_string()));
         // a page name does not pull in settings from other pages
-        assert!(!titles("HyperMouse").contains(&"Kısayollar".to_string()));
+        assert!(!titles("HyperSearch").contains(&"Kısayollar".to_string()));
     }
 
     /// Pull request 1103: "Klasöre taşı" is a new row of the item menu, so its switch is off by default, and the search finds it by
@@ -8091,28 +7604,6 @@ mod search_tests {
         crate::i18n::set(crate::i18n::Lang::Tr);
     }
 
-    /// Builds the Dock page the way the search does (the builders note their texts) and returns what was noted.
-    fn noted_on_the_dock_page(s: &Settings, p: &Palette) -> Vec<Found> {
-        COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
-        COLLECT_AT.with(|a| a.set((Sub::DockGeneral, None)));
-        let _ = crate::dock_page::page(p, s, None, None, None);
-        COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
-    }
-
-    #[test]
-    fn the_weather_from_position_card_stands_directly_after_the_weather_city_row() {
-        crate::dock_page::while_turkish(|| {
-            let p = Palette::light();
-            let s = Settings { dock_enabled: true, ..Default::default() };
-            let titles: Vec<String> = noted_on_the_dock_page(&s, &p).into_iter().map(|f| f.title).collect();
-            let city = titles.iter().position(|t| t == "Hava durumu şehri").expect("the city row");
-            assert_eq!(titles.get(city + 1).map(String::as_str), Some("Konumumu kullan"), "{titles:?}");
-            // and it is in the left island's section, not after the last one: the next row after it is the middle island's first
-            assert!(city + 2 < titles.len(), "the page goes on after the card: {titles:?}");
-            assert_eq!(titles.iter().filter(|t| *t == "Konumumu kullan").count(), 1);
-        });
-    }
-
     /// Issue 2186: the shortcut editor's rows are made by hand, not by the card builders, so the search index never held
     /// them. Every command is found by its name and by its keys, and opens the keyboard page.
     #[test]
@@ -8126,147 +7617,6 @@ mod search_tests {
         assert!(titles("kopyala").iter().any(|t| t == "Kopyala"), "a command by its name: {:?}", titles("kopyala"));
         assert!(titles("ctrl+c").iter().any(|t| t == "Kopyala"), "a command by its keys: {:?}", titles("ctrl+c"));
         assert!(all.iter().all(|f| f.sub == Sub::Shortcuts), "every row is on the keyboard page");
-    }
-
-    #[test]
-    fn the_dock_page_follows_the_look_page_and_the_search_finds_every_dock_setting_on_it() {
-        crate::dock_page::while_turkish(|| {
-            assert_eq!(crate::settings_nav::cat_of(Sub::DockGeneral), Cat::Shell, "the Dock is in Dock and shell");
-            for p in [Palette::light(), Palette::dark()] {
-                // dock off (the dimmed rows) and on (the live ones): the same texts are noted either way
-                for dock_enabled in [false, true] {
-                    let s = Settings { dock_enabled, ..Default::default() };
-                    let noted = noted_on_the_dock_page(&s, &p);
-                    let entries = crate::dock_page::entries();
-                    // (the weather-from-position card stands right after the weather city's row, inside the page, and notes its texts too)
-                    // (and the card of the right island's own buttons, at the end of the right island's section: one more)
-                    // (and the card of what our control centre shows, right under that switch: one more)
-                    let extra = crate::dock::weather_card::cards(&p, &s).len() + 2;
-                    assert_eq!(noted.len(), entries.len() + extra, "one card per entry, none dropped and none twice");
-                    assert_eq!(noted.last().map(|f| f.title.as_str()), Some("Durum simgeleri"), "the buttons' card closes the page");
-                    for e in &entries {
-                        // searched by its own title, and by a word of its description, it is found and opens the Dock page
-                        let hits = matching(noted.clone(), e.title);
-                        // (on its island's own sub-page: the Dock's settings are split by island)
-                        assert!(hits.iter().any(|f| f.title == e.title && f.sub == e.section.sub()), "{} is not found by its title on its island's page", e.field);
-                        if let Some(d) = e.desc {
-                            let word = d.split_whitespace().find(|w| w.chars().count() > 6).unwrap_or(d);
-                            assert!(matching(noted.clone(), word).iter().any(|f| f.title == e.title), "{} is not found by `{word}`", e.field);
-                        }
-                    }
-                    assert!(noted.iter().all(|f| matches!(f.sub, Sub::DockGeneral | Sub::DockLeft | Sub::DockMiddle | Sub::DockRight)));
-                }
-            }
-        });
-    }
-}
-
-#[cfg(test)]
-mod desktop_page_tests {
-    use super::{COLLECT, COLLECT_AT, Found, PAGES, Page, experimental, matching, page_title};
-    use crate::settings_nav::{Cat, Sub};
-    use crate::settings::Settings;
-    use crate::theme::Palette;
-
-    fn noted_on_the_desktop_page(s: &Settings, p: &Palette) -> Vec<Found> {
-        COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
-        COLLECT_AT.with(|a| a.set((Sub::Desktop, None)));
-        let _ = crate::desktop_page::page(p, s);
-        COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
-    }
-
-    #[test]
-    fn the_desktop_page_follows_the_dock_page_and_the_search_finds_every_desktop_setting_on_it() {
-        crate::dock_page::while_turkish(|| {
-            assert_eq!(crate::settings_nav::cat_of(Sub::Desktop), Cat::Shell, "the desktop is in Dock and shell, beside the Dock");
-            for p in [Palette::light(), Palette::dark()] {
-                for dock_enabled in [false, true] {
-                    let s = Settings { dock_enabled, ..Default::default() };
-                    let noted = noted_on_the_desktop_page(&s, &p);
-                    let entries = crate::desktop_page::entries();
-                    assert_eq!(noted.len(), entries.len(), "one card per entry, none dropped and none twice");
-                    for e in &entries {
-                        let hits = matching(noted.clone(), e.title);
-                        assert!(hits.iter().any(|f| f.title == e.title && f.sub == Sub::Desktop), "{} is not found by its title", e.field);
-                    }
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn the_experimental_pages_are_marked_and_the_mark_is_not_part_of_their_names() {
-        crate::dock_page::while_turkish(|| {
-            let exp: Vec<Page> = PAGES.iter().map(|x| x.0).filter(|p| experimental(*p)).collect();
-            assert_eq!(exp, [Page::Ferry], "exactly these (the Dock and the desktop are no longer experimental)");
-            for (page, _, name) in PAGES {
-                let title = page_title(page, name);
-                if experimental(page) {
-                    assert!(title.starts_with(name) && title.ends_with("(deneysel)"), "{title}");
-                    assert!(!name.contains("eney"), "the name in the list stays plain so the search and the translation find it: {name}");
-                } else {
-                    assert_eq!(title, name, "a page that is not experimental is not marked");
-                }
-            }
-            // the mark and the title word have their English pair
-            let en: std::collections::HashSet<&str> = crate::i18n_en::EN.iter().map(|(k, _)| *k).collect();
-            assert!(en.contains("Deneysel") && en.contains("deneysel"));
-            assert!(en.contains("Masaüstü"));
-        });
-    }
-
-    /// The text of the function that starts with `signature`, from its opening brace to the matching closing one (string literals are
-    /// skipped, so a brace inside a text does not count). The page's own braces end it, not a marker comment that may be moved.
-    fn fn_body<'a>(src: &'a str, signature: &str) -> &'a str {
-        let start = src.find(signature).unwrap_or_else(|| panic!("{signature} is not in the file any more"));
-        let open = start + src[start..].find('{').expect("a body");
-        let (mut depth, mut in_str, mut esc) = (0usize, false, false);
-        for (i, c) in src[open..].char_indices() {
-            if in_str {
-                match (esc, c) {
-                    (true, _) => esc = false,
-                    (false, '\\') => esc = true,
-                    (false, '"') => in_str = false,
-                    _ => {}
-                }
-                continue;
-            }
-            match c {
-                '"' => in_str = true,
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return &src[open..open + i + 1];
-                    }
-                }
-                _ => {}
-            }
-        }
-        panic!("{signature} has no closing brace");
-    }
-
-    #[test]
-    fn the_body_finder_stops_at_the_functions_own_closing_brace() {
-        let src = "fn a() { let s = \"}{\"; if x { y } }
-fn b() { z }";
-        assert_eq!(fn_body(src, "fn a("), "{ let s = \"}{\"; if x { y } }");
-        assert_eq!(fn_body(src, "fn b("), "{ z }");
-    }
-
-    #[test]
-    fn nothing_of_the_dock_or_the_desktop_is_on_the_developer_or_advanced_page() {
-        // the pages' builders live in this file: their source must not read or write a dock_*, shell_* (but shell_submenu) or desktop_* field
-        let src = include_str!("settings_view.rs");
-        let dev = fn_body(src, "fn dev(p: &Palette");
-        let adv = fn_body(src, "fn advanced(p: &Palette");
-        // (a finder that found the wrong text would let anything through: both pages are long and are made of rows)
-        assert!(dev.len() > 300 && adv.len() > 300, "{} {}", dev.len(), adv.len());
-        for (name, body) in [("dev", dev), ("advanced", adv)] {
-            for needle in [".dock_", ".shell_desktop", ".shell_win", ".shell_own", ".shell_tray", ".shell_hide", ".desktop_"] {
-                assert!(!body.contains(needle), "{name} page still touches {needle}");
-            }
-        }
     }
 }
 
@@ -8572,7 +7922,6 @@ mod placement_tests {
         use super::{PAGES, Page, sources_of};
         use crate::settings_nav::SUBS;
         let view = include_str!("settings_view.rs");
-        let dock = include_str!("dock_page.rs");
         let name = |sub: crate::settings_nav::Sub| format!("{sub:?}");
         for (func, src, page) in [
             ("general", view, Page::General),
@@ -8586,10 +7935,6 @@ mod placement_tests {
                 assert!(fed.contains(&sub), "fn {func} marks rows for {sub}, which {page:?} does not give rows to: they would never show");
             }
         }
-        for sec in crate::dock_page::Section::ALL {
-            assert!(sources_of(Page::Dock).contains(&sec.sub()), "{sec:?}");
-        }
-        let _ = dock;
         let fed: std::collections::HashSet<_> = PAGES.iter().flat_map(|x| sources_of(x.0)).collect();
         for info in &SUBS {
             assert!(fed.contains(&info.sub), "{:?} gets rows from no page: an empty page in the list", info.sub);
@@ -8634,8 +7979,6 @@ mod placement_tests {
     #[test]
     fn the_settings_people_looked_for_elsewhere_are_on_the_sub_page_they_belong_to() {
         let on = |func: &str, title: &str| sub_in_source(func, title);
-        assert_eq!(on("general", "Win+V ile rustyfiles pano geçmişini aç").as_deref(), Some("Shortcuts"));
-        assert_eq!(on("general", "Win+. ile rustyfiles emoji panelini aç").as_deref(), Some("Shortcuts"));
         // Discord, Dugl: the context menu's switches are with the context menu now, not among the tabs
         assert_eq!(on("general", "Sağ tık menüsünde her zaman tüm komutlar").as_deref(), Some("ContextMenu"));
         assert_eq!(on("general", "Benzer komutlar satırın yanında düğme olarak").as_deref(), Some("ContextMenu"));
@@ -8645,7 +7988,6 @@ mod placement_tests {
         assert_eq!(on("files", "Hızlı arama dizini").as_deref(), Some("FileSearch"));
         assert_eq!(on("files", "Boyut biçimi").as_deref(), Some("GeneralLanguage"));
         assert_eq!(on("files", "Silmeden önce onay iste").as_deref(), Some("FilesDelete"));
-        assert_eq!(on("advanced", "Windows kabuğu olarak rustyfiles (deneysel)").as_deref(), Some("Integration"));
         assert_eq!(on("advanced", "Kopyaları doğrula").as_deref(), Some("FilesCopy"));
         assert_eq!(on("advanced", "Günlük dosyası").as_deref(), Some("Diagnostics"));
         assert_eq!(on("advanced", "Ayarları dışa aktar").as_deref(), Some("GeneralBackup"));
@@ -8653,14 +7995,6 @@ mod placement_tests {
         assert_eq!(on("look", "Her zaman üstte"), None, "a window setting stays on DirectLook › Pencere");
         assert_eq!(on("look", "Videoları döngüde oynat").as_deref(), Some("LookContent"));
         assert_eq!(on("look", "Önizlenecek uzantılar").as_deref(), Some("LookTypes"));
-    }
-
-    #[test]
-    fn shell_prompt_warns_when_shell_app_runtime_is_missing() {
-        let with_rt = super::shell_prompt_body(true);
-        let without_rt = super::shell_prompt_body(false);
-        assert!(!with_rt.contains("ShellAppRuntime.exe"));
-        assert!(without_rt.contains("ShellAppRuntime.exe"));
     }
 }
 
@@ -8670,8 +8004,8 @@ mod bug_report_tests {
     fn the_bug_form_comes_with_the_version_and_the_setup_filled_in() {
         let setup = super::setup_line(true, 26300, "x86_64", 150, "shell mode", "Glass", "tr");
         assert_eq!(setup, "Windows 11, build 26300, x86_64, 150 %, shell mode, Glass, tr");
-        let url = super::bug_report_url_with("1.3.4-beta.1 · e19b908 · 2026.12.23 05:10", &setup);
-        assert!(url.starts_with("https://github.com/gelenmedya/rustyfiles/issues/new?template=bug_report.yml&version=1.3.4-beta.1%20%C2%B7%20e19b908"), "{url}");
+        let url = super::bug_report_url_with("https://github.com/o/r", "1.3.4-beta.1 · e19b908 · 2026.12.23 05:10", &setup);
+        assert!(url.starts_with("https://github.com/o/r/issues/new?template=bug_report.yml&version=1.3.4-beta.1%20%C2%B7%20e19b908"), "{url}");
         assert!(url.contains("&windows=Windows%2011%2C%20build%2026300%2C%20x86_64%2C%20150%20%25%2C%20shell%20mode"), "{url}");
         assert!(!url.contains(' ') && !url.contains('·'), "everything is encoded: {url}");
         assert_eq!(super::query_value("a-b_c.d~e"), "a-b_c.d~e");

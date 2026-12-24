@@ -1520,7 +1520,7 @@ pub const SELECT_TAB_PREFIX: &str = "\u{1}select-tab:";
 
 /// A second launch on a shell folder (a phone, Network…) reaches the running window as this
 /// prefix plus the folder's parsing name (and, in a saved session, a tab and its name).
-pub const SHELL_PREFIX: &str = "rustyfiles-shell:";
+pub const SHELL_PREFIX: &str = "cairrin-shell:";
 
 /// How a tab is kept in the saved session: a folder's path, a search's folder, the Recycle Bin,
 /// Downloads, Settings and shell folders (a phone…) by name; other places come back as Home ("").
@@ -1533,9 +1533,9 @@ fn session_text(loc: &Location) -> String {
         Location::Path(p) => rf_core::history::redact_credentials(&p.to_string_lossy()),
         Location::Search { root, .. } => root.to_string_lossy().into_owned(),
         Location::RecycleBin => "shell:RecycleBinFolder".into(),
-        Location::Downloads => "rustyfiles:downloads".into(),
+        Location::Downloads => "cairrin:downloads".into(),
         // (a Settings tab came back as Home after a restart, Discord 2026-12-20)
-        Location::Settings => "rustyfiles:settings".into(),
+        Location::Settings => "cairrin:settings".into(),
         Location::Shell { parsing, name } => format!("{SHELL_PREFIX}{parsing}\t{name}"),
         _ => String::new(),
     }
@@ -2059,20 +2059,8 @@ pub fn route_ipc(msg: String, cx: &mut App) {
 /// [`route_ipc`], saying whether the request is taken care of: false only when it needed a window and none could be made. The
 /// launch of a second process waits for this answer (see `rf_win::handover`) and shows the folder itself on false.
 pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
-    // the dock's "Çıkış" (issue 410)
-    if msg.trim() == crate::search_pipe::QUIT_MSG {
-        cx.defer(crate::background::quit_all);
-        return true;
-    }
-    // the dock's file search asks this app over the pipe (the dock does not hold the name index), and a window-less start greets it
-    if crate::search_pipe::handle_private(&msg, cx.global::<crate::settings::Settings>().name_index) {
-        return true;
-    }
-    // a setting changed from the dock's right-click menu: the open Settings window shows it (issue 2717)
-    if let Some(m) = crate::dock::control::MenuSettings::decode(&msg) {
-        if crate::dock::control::MenuSettings::of(cx.global::<crate::settings::Settings>()) != m {
-            crate::settings::update(cx, move |s| m.apply(s));
-        }
+    // (a start in the background while rustyfiles runs: a greeting, nothing opens)
+    if msg.trim() == crate::background::START_MSG {
         return true;
     }
     if let Some(pipe) = msg.strip_prefix(crate::picker::PICK_PREFIX) {
@@ -2127,14 +2115,12 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         crate::hyperdownload::follow(gid.to_string(), cx);
         return true;
     }
-    crate::shell::desktop::open::mark("main: the line to open a place arrived");
     let (msg, ours) = match msg.strip_prefix(SELECT_TAB_PREFIX) {
         Some(file) => (format!("{SELECT_PREFIX}{file}"), true),
         None => (msg, false),
     };
     // Settings → `reuse_window_on_launch`: a start with no folder only brings the open window forward, no new tab
     if names_no_folder_for(&msg, cx.global::<crate::settings::Settings>().this_pc_opens_home) && !ours && cx.global::<crate::settings::Settings>().reuse_window_on_launch && bring_forward_open_window(cx) {
-        crate::shell::desktop::open::mark("main: the open window was brought forward, no tab");
         return true;
     }
     let (loc, select) = if msg.trim().is_empty() {
@@ -2184,7 +2170,6 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
             })
             .is_ok();
         if ok {
-            crate::shell::desktop::open::mark("main: the place is open in a new tab and the window asked to come forward");
             return true;
         }
     }
@@ -2192,7 +2177,6 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     let start = launch_window_start(&msg, has_browser_window(cx), loc, cx.global::<crate::settings::Settings>());
     // (a new window comes to the front the same way: issue 379)
     let made = crate::open_main_window_in_front_with_start(start, None, cx).is_some();
-    crate::shell::desktop::open::mark("main: a new window was made for the place");
     made
 }
 
@@ -11070,7 +11054,7 @@ fn drop_with_keys(sources: Vec<PathBuf>, dest: PathBuf, ctrl: bool, shift: bool,
 /// (issue 2705) and only swept a day later. The transfer is their last use once every item has arrived. Anything mixed or
 /// elsewhere returns None so a folder the user owns is never removed.
 fn staged_drop_dir(sources: &[PathBuf], temp: &Path) -> Option<PathBuf> {
-    let root = temp.join("rustyfiles-drop");
+    let root = temp.join("cairrin-drop");
     let mut dir: Option<PathBuf> = None;
     for source in sources {
         let rest = source.strip_prefix(&root).ok()?;
@@ -11092,7 +11076,7 @@ fn staged_drop_dir(sources: &[PathBuf], temp: &Path) -> Option<PathBuf> {
 
 /// The folder under TEMP where drops from archivers are kept (see [`hold_archiver_drop`]).
 fn drops_dir(temp: &Path) -> PathBuf {
-    temp.join("rustyfiles-drops")
+    temp.join("cairrin-drops")
 }
 
 /// Removes the drops kept more than a day ago: what a transfer that never finished left there (at every start and before a new
@@ -11262,7 +11246,7 @@ mod archiver_drop_tests {
         std::fs::write(seven.join("doc.txt"), b"inside the archive").unwrap();
         std::fs::write(seven.join("folder").join("deep.txt"), b"deeper").unwrap();
         let (held, here) = hold_archiver_drop(vec![seven.join("doc.txt"), seven.join("folder")], &temp);
-        assert!(held.iter().all(|p| p.starts_with(temp.join("rustyfiles-drops"))), "{held:?}");
+        assert!(held.iter().all(|p| p.starts_with(temp.join("cairrin-drops"))), "{held:?}");
         let here = here.expect("kept in a folder of its own");
         assert!(held.iter().all(|p| p.starts_with(&here)), "the folder to clean up holds them all");
         // the archiver deletes its folder when the drop returns: what the transfer will read is still there
@@ -11283,12 +11267,12 @@ mod archiver_drop_tests {
     #[test]
     fn one_staging_folder_is_recognised_and_mixed_sources_are_left_alone() {
         let temp = std::env::temp_dir().join(format!("rfstaged{}", std::process::id()));
-        let here = temp.join("rustyfiles-drop").join("123-456-0");
+        let here = temp.join("cairrin-drop").join("123-456-0");
         let sources = vec![here.join("a.txt"), here.join("folder").join("b.txt")];
         assert_eq!(super::staged_drop_dir(&sources, &temp), Some(here.clone()));
         assert_eq!(super::staged_drop_dir(&[here.join("a.txt"), temp.join("mine.txt")], &temp), None);
         assert_eq!(super::staged_drop_dir(&[here.clone()], &temp), None);
-        assert_eq!(super::staged_drop_dir(&[temp.join("rustyfiles-drop").join("..").join("mine.txt")], &temp), None);
+        assert_eq!(super::staged_drop_dir(&[temp.join("cairrin-drop").join("..").join("mine.txt")], &temp), None);
     }
 
     /// A drop kept more than a day ago goes at the next sweep (every start); today's stays.
@@ -11979,7 +11963,7 @@ impl Render for Workspace {
             .flatten();
         let status = self.render_statusbar(&p, strip_bar_w, handle, cx);
         let picker_footer = self.picker.clone().map(|pk| crate::picker::footer(self, &pk, &p, window, cx));
-        let star_strip = (self.picker.is_none() && crate::installer::star_due(cx.global::<crate::settings::Settings>())).then(|| {
+        let star_strip = (self.picker.is_none() && crate::installer::REPO.is_some() && crate::installer::star_due(cx.global::<crate::settings::Settings>())).then(|| {
             let action = |id: &'static str, label: &'static str, star: bool| {
                 div()
                     .id(id)
@@ -11992,9 +11976,7 @@ impl Render for Workspace {
                     .child(label)
                     .on_click(move |_, _, cx| {
                         if star {
-                            std::thread::spawn(|| {
-                                let _ = rf_win::shell::open(std::path::Path::new(crate::installer::REPO));
-                            });
+                            std::thread::spawn(|| crate::installer::REPO.map(|r| rf_win::shell::open(std::path::Path::new(r))));
                         }
                         crate::settings::update(cx, crate::suggest::star_answered);
                     })
@@ -12010,7 +11992,7 @@ impl Render for Workspace {
                 .text_xs()
                 .text_color(p.text_secondary)
                 .child(Icon::new(L::Star).size(icon::XS).text_color(p.accent))
-                .child(div().flex_1().child(t!("rustyfiles işinize yarıyor mu? GitHub'da bir yıldız, başkalarının da bulmasına yardım eder.")))
+                .child(div().flex_1().child(t!("Cairrin işinize yarıyor mu? GitHub'da bir yıldız, başkalarının da bulmasına yardım eder.")))
                 .child(action("star-yes", t!("Yıldız ver"), true))
                 .child(action("star-no", t!("Bir daha gösterme"), false))
         });
@@ -12024,54 +12006,6 @@ impl Render for Workspace {
         } else {
             None
         };
-        // now and then, a note from the author; its message changes each time it is answered
-        let donate_strip = (self.picker.is_none() && crate::installer::donate_due(cx.global::<crate::settings::Settings>())).then(|| {
-            let s = cx.global::<crate::settings::Settings>();
-            let all = crate::donate::messages(s.starts);
-            let message = all[s.donate_seen as usize % all.len()].clone();
-            let action = |id: &'static str, label: &'static str, kind: u8| {
-                div()
-                    .id(id)
-                    .px_2()
-                    .py_0p5()
-                    .flex_shrink_0()
-                    .rounded(theme::RADIUS_SM)
-                    .cursor_pointer()
-                    .when(kind == 0, |d| d.text_color(p.accent))
-                    .hover(|s| s.bg(p.hover))
-                    .child(label)
-                    .on_click(move |_, _, cx| {
-                        if kind == 0 {
-                            std::thread::spawn(|| {
-                                let _ = rf_win::shell::open(std::path::Path::new(crate::installer::DONATE));
-                            });
-                        }
-                        crate::settings::update(cx, |s| {
-                            s.strip_answered_ms = chrono::Utc::now().timestamp_millis();
-                            match kind {
-                                0 => crate::installer::donate_answered(s, true),
-                                1 => crate::installer::donate_answered(s, false),
-                                _ => s.donate_never = true,
-                            }
-                        });
-                    })
-            };
-            h_flex()
-                .flex_shrink_0()
-                .px_3()
-                .py_1()
-                .gap_2()
-                .items_center()
-                .border_t_1()
-                .border_color(p.divider)
-                .text_xs()
-                .text_color(p.text_secondary)
-                .child(Icon::new(L::Coffee).size(icon::XS).text_color(p.accent))
-                .child(div().flex_1().min_w_0().child(message))
-                .child(action("coffee-yes", t!("Kahve ısmarla"), 0))
-                .child(action("coffee-later", t!("Sonra"), 1))
-                .child(action("coffee-no", t!("Bir daha gösterme"), 2))
-        });
         // Taskbar title follows the custom tab name when set, otherwise the active folder. With a plain hyphen,
         // as Windows' own titles have ("Downloads - File Explorer"); the em dash was the odd one out on the taskbar
         // and in Alt+Tab (discussion 861, issue #4851).
@@ -12778,7 +12712,6 @@ impl Render for Workspace {
                             .children(cards)
                             .children(tip_strip)
                             .children(star_strip)
-                            .children(donate_strip)
                             .when(show_statusbar, |d| d.child(status))
                             .children(picker_footer)
                             // Windows' own Open / Save keys in rustyfiles' dialog (issue 389): Alt+S saves, Alt+O opens (a folder dialog
@@ -13926,7 +13859,7 @@ mod pinned_tab_tests {
 /// stable across dual-pane switches instead of reverting to the focused pane's folder title (issue #4851).
 fn window_title_for(custom_name: Option<&str>, active_folder_title: &str) -> String {
     let label = custom_name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or(active_folder_title);
-    format!("{label} - rustyfiles")
+    format!("{label} - Cairrin")
 }
 
 #[cfg(test)]
@@ -13948,11 +13881,11 @@ mod named_session_tests {
 
     #[test]
     fn window_title_keeps_custom_tab_name_across_dual_pane_switches() {
-        assert_eq!(window_title_for(Some("test1"), "Downloads"), "test1 - rustyfiles");
-        assert_eq!(window_title_for(Some("test1"), "Documents"), "test1 - rustyfiles");
-        assert_eq!(window_title_for(Some("  test1  "), "Documents"), "test1 - rustyfiles");
-        assert_eq!(window_title_for(None, "Downloads"), "Downloads - rustyfiles");
-        assert_eq!(window_title_for(Some("   "), "Downloads"), "Downloads - rustyfiles");
+        assert_eq!(window_title_for(Some("test1"), "Downloads"), "test1 - Cairrin");
+        assert_eq!(window_title_for(Some("test1"), "Documents"), "test1 - Cairrin");
+        assert_eq!(window_title_for(Some("  test1  "), "Documents"), "test1 - Cairrin");
+        assert_eq!(window_title_for(None, "Downloads"), "Downloads - Cairrin");
+        assert_eq!(window_title_for(Some("   "), "Downloads"), "Downloads - Cairrin");
     }
 
     #[test]

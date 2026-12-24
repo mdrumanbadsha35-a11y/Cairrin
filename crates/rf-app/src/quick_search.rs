@@ -305,13 +305,6 @@ fn apps_from_last_run() -> Option<Arc<Vec<rf_win::apps::App>>> {
 /// Who wants to hear that "All apps" changed after a change in the Start menu's folders (an open Start panel).
 static APPS_LISTENERS: Mutex<Vec<futures::channel::mpsc::UnboundedSender<()>>> = Mutex::new(Vec::new());
 
-/// Told each time "All apps" was read again and differs, because a program's shortcut came or went.
-pub(crate) fn apps_changed() -> futures::channel::mpsc::UnboundedReceiver<()> {
-    let (tx, rx) = futures::channel::mpsc::unbounded();
-    APPS_LISTENERS.lock().unwrap().push(tx);
-    rx
-}
-
 fn tell_apps_changed() {
     log::info!("quick search: the Start menu changed, All apps read again ({} apps)", apps_if_read().map_or(0, |l| l.len()));
     APPS_LISTENERS.lock().unwrap().retain(|tx| tx.unbounded_send(()).is_ok());
@@ -350,10 +343,6 @@ fn read_apps() -> anyhow::Result<Vec<rf_win::apps::App>> {
 }
 
 fn ask_shell_for_apps() -> anyhow::Result<Vec<rf_win::apps::App>> {
-    if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed) {
-        let limit = Duration::from_secs(20);
-        return rf_win::sta::call(limit, rf_win::apps::list).unwrap_or_else(|| anyhow::bail!("the shell did not list the apps in {limit:?}"));
-    }
     rf_win::apps::list()
 }
 
@@ -514,12 +503,6 @@ fn usage_path() -> Option<PathBuf> {
 
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// Reads the use counts from the file again at the next search. The dock calls it when its panel opens: the main app writes the same
-/// file, and a process that loaded it once would otherwise rank by what it saw at its own start.
-pub(crate) fn reload_usage() {
-    USAGE.lock().unwrap().loaded = false;
 }
 
 fn file_stamp(path: Option<PathBuf>) -> Option<SystemTime> {
@@ -711,21 +694,10 @@ pub(crate) fn pick_points(weight: f64) -> i32 {
     (weight.max(0.0).ln_1p() * 400.0).min(800.0) as i32
 }
 
-/// The key of the item that would be the best match for these weights, if any is: the heaviest from [`BEST_MIN`] on.
-fn best_key(weights: &HashMap<String, f64>) -> Option<&String> {
-    weights.iter().filter(|(_, w)| **w >= BEST_MIN).max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.0.cmp(a.0))).map(|(k, _)| k)
-}
-
 /// What the picks say for a query as typed (read from the store).
 fn weights_for(query: &str) -> HashMap<String, f64> {
     let q = pick_query(query);
     with_store(|u| pick_weights(&u.picks, &q, now_secs()))
-}
-
-/// Whether the item the picks speak for most, for this query, is a file or a folder: the dock's search gets its files a moment after
-/// the rest, and Enter in that moment must wait for them (the first row is about to change).
-pub(crate) fn best_is_a_file(query: &str) -> bool {
-    best_key(&weights_for(query)).is_some_and(|k| k.starts_with("path:"))
 }
 
 /// Keeps the choice of `target` for the typed `query` (not a web search, not without a query). The use count is another matter
@@ -2011,7 +1983,7 @@ fn hypersearch_logo() -> Option<AnyElement> {
             .id("qs-brand")
             .flex_shrink_0()
             .opacity(0.85)
-            .tooltip(|_, cx| rf_ui::tooltip::label("rustyfiles HyperSearch", cx))
+            .tooltip(|_, cx| rf_ui::tooltip::label("Cairrin HyperSearch", cx))
             .child(gpui::img(img).size(px(20.)).object_fit(ObjectFit::Contain))
             .into_any_element(),
     )
@@ -2535,7 +2507,7 @@ mod tests {
     #[test]
     fn pasted_file_and_folder_paths_find_the_exact_target_without_an_index() {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let folder = std::env::temp_dir().join(format!("rustyfiles path test {} {stamp}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("Cairrin path test {} {stamp}", std::process::id()));
         let file = folder.join("sample image.png");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(&file, []).unwrap();
@@ -2648,7 +2620,7 @@ mod pick_tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{BEST_MIN, Item, MAX_PICK_QUERIES, MAX_PICKS_PER_QUERY, Pick, Picks, Section, Target, best_key, merge_with, note_pick, parse_picks, pick_points, pick_query, pick_weights, score_with};
+    use super::{BEST_MIN, Item, MAX_PICK_QUERIES, MAX_PICKS_PER_QUERY, Pick, Picks, Section, Target, merge_with, note_pick, parse_picks, pick_points, pick_query, pick_weights, score_with};
 
     const DAY: u64 = 86_400;
     const NOW: u64 = 1_800_000_000;
@@ -2752,17 +2724,6 @@ mod pick_tests {
         w.insert("web:ra".to_string(), 9.0);
         let got = merge_with(&w, vec![app("Radyo", 830), web("ra")], Vec::new());
         assert!(got.iter().all(|i| i.section != Section::Best));
-    }
-
-    #[test]
-    fn the_best_key_is_the_heaviest_from_the_threshold_on() {
-        let mut w = HashMap::new();
-        assert_eq!(best_key(&w), None);
-        w.insert("app:a".to_string(), BEST_MIN - 0.01);
-        assert_eq!(best_key(&w), None);
-        w.insert("path:c:\\x".to_string(), 2.0);
-        w.insert("app:b".to_string(), 1.0);
-        assert_eq!(best_key(&w).map(String::as_str), Some("path:c:\\x"));
     }
 
     #[test]

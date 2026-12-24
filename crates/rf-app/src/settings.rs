@@ -43,7 +43,6 @@ impl SettingsExt for Settings {
         rf_win::tray::set_icon_file(self.app_icon.as_deref());
         crate::background::sync_tray(self.run_in_background, self.hide_tray_icon);
         crate::background::sync_explorer_catch(self.catch_explorer_windows);
-        crate::cursor_blur::sync(self);
         crate::themes::set(&self.theme_folder);
         rf_win::thumb_disk::configure(
             local_data_dir().map(|d| d.join("thumbcache")),
@@ -73,9 +72,7 @@ impl SettingsExt for Settings {
         COMMAND_BAR_HEIGHT.store(self.command_bar_height, Ordering::Relaxed);
         DOCK_ON_RIGHT.store(self.dock_position == DockPosition::Right, Ordering::Relaxed);
         MAIN_ONLY.store(main_window_only(self.backdrop), Ordering::Relaxed);
-        // (the Dock's performance mode: no motion in the Dock's process, whatever the app's own setting)
-        let dock_still = self.dock_performance && crate::background::DOCK_PROCESS.load(Ordering::Relaxed);
-        ANIM.store(if dock_still { AnimPref::Off as u8 } else { self.animations as u8 }, Ordering::Relaxed);
+        ANIM.store(self.animations as u8, Ordering::Relaxed);
         FOLDER_ANIM.store(self.folder_animations.to_u8(), Ordering::Relaxed);
         SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
         DOCK_HYPERTASK.store(self.dock_hypertask, Ordering::Relaxed);
@@ -83,9 +80,6 @@ impl SettingsExt for Settings {
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
         rf_win::glass::set_flat_maximized(self.hg_flat_maximized);
-        if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) {
-            rf_win::glass::set_tint_opacity_override(self.dock_opacity.map(|v| f32::from(v.min(100)) / 100.0));
-        }
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_platform_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
         WINDOWS_FILE_EXPLORER_THEME.store(self.windows_file_explorer_theme, Ordering::Relaxed);
@@ -131,7 +125,7 @@ impl SettingsExt for Settings {
         // (the interface moves within half a second), an explicit RUSTYFILES_RENDERER wins (debugging)
         gpui_platform_windows::hybrid::set_auto_policy(true);
         if std::env::var_os("RUSTYFILES_RENDERER").is_none() {
-            gpui_platform_windows::hybrid::set_mode(renderer_mode(self.renderer, crate::background::DOCK_PROCESS.load(Ordering::Relaxed)));
+            gpui_platform_windows::hybrid::set_mode(renderer_mode(self.renderer));
         }
         // HyperGlass is the graphics card's: with the CPU renderer chosen the Glass backdrop shows as Acrylic (`rf_settings::glass_gpu`)
         let cpu = match env_renderer_pref() {
@@ -146,14 +140,10 @@ impl SettingsExt for Settings {
     }
 }
 
-/// The renderer mode a process runs in. The dock (a process of its own, three small windows) is kept on the graphics card when the
-/// setting is Auto: under Auto a card that another program keeps busy (a video render) makes the renderer build a software device and
-/// move the islands to it, which costs seconds of CPU for windows that are a few hundred pixels wide. A user who chose the software
-/// renderer on purpose keeps it.
-pub(crate) fn renderer_mode(pref: RendererPref, dock: bool) -> gpui_platform_windows::hybrid::RendererMode {
+/// The renderer mode for a setting.
+pub(crate) fn renderer_mode(pref: RendererPref) -> gpui_platform_windows::hybrid::RendererMode {
     use gpui_platform_windows::hybrid::RendererMode;
     match pref {
-        RendererPref::Auto if dock => RendererMode::Gpu,
         RendererPref::Auto => RendererMode::Auto,
         RendererPref::Gpu => RendererMode::Gpu,
         RendererPref::Cpu => RendererMode::Cpu,
@@ -181,9 +171,9 @@ fn text_renderer_pref(text: &str) -> RendererPref {
 
 /// The mode to start in: `RUSTYFILES_RENDERER`, else the setting. Asked before the platform starts (the first window's device is
 /// made by it), so it reads the file itself, and only for that one key.
-pub fn start_renderer_mode(dock: bool) -> gpui_platform_windows::hybrid::RendererMode {
+pub fn start_renderer_mode() -> gpui_platform_windows::hybrid::RendererMode {
     let pref = env_renderer_pref().unwrap_or_else(|| path().and_then(|p| std::fs::read_to_string(p).ok()).map_or(RendererPref::Auto, |t| text_renderer_pref(&t)));
-    renderer_mode(pref, dock)
+    renderer_mode(pref)
 }
 
 /// Windows switched between light and dark. With the system's theme the tooltips, menus and inputs must
@@ -246,10 +236,6 @@ pub(crate) fn popup_material(choice: MenuMaterial) -> rf_ui::look::Material {
 /// Resolve the same palette as the windows, including the theme folder's accent.
 pub fn apply_window_theme(cx: &mut App) {
     let family = refresh_interface_font(cx);
-    #[cfg(windows)]
-    if let Some(panel) = crate::dock::panel_theme(cx) {
-        return panel.install(family, cx);
-    }
     let mut p = crate::theme::Palette::for_appearance(cx.global::<Settings>().theme, || cx.window_appearance());
     crate::themes::apply(&mut p);
     p.install(family, cx);
@@ -345,8 +331,6 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
         if directlook_reload {
             crate::look::ipc::send(crate::look::ipc::Msg::Reload, false);
         }
-        // after the save: the dock process reads the file when it is told to reload
-        crate::dock::control::sync_process(&s);
     });
     // (Ferry follows its settings: started, stopped, started anew, or shown to others differently)
     crate::ferry::apply(cx);
@@ -387,11 +371,7 @@ pub fn update_live(cx: &mut App, f: impl FnOnce(&mut Settings)) {
         if SERIAL.load(Ordering::Relaxed) == mine {
             cx.update(|cx| {
                 let snapshot = cx.global::<Settings>().clone();
-                std::thread::spawn(move || {
-                    snapshot.save();
-                    // the running dock takes the look from the file: tell it, or it hears of a slider only at its next look at the file
-                    crate::dock::control::sync_process(&snapshot);
-                });
+                std::thread::spawn(move || snapshot.save());
             });
         }
     })
@@ -591,12 +571,9 @@ mod tests {
     fn the_dock_stays_on_the_graphics_card_unless_the_user_chose_the_software_renderer() {
         use super::{RendererPref as P, renderer_mode};
         use gpui_platform_windows::hybrid::RendererMode as M;
-        assert_eq!(renderer_mode(P::Auto, false), M::Auto, "the file manager keeps the automatic switch");
-        assert_eq!(renderer_mode(P::Auto, true), M::Gpu, "the dock never builds a software device on its own");
-        assert_eq!(renderer_mode(P::Cpu, true), M::Cpu, "a choice made on purpose is kept");
-        assert_eq!(renderer_mode(P::Gpu, true), M::Gpu);
-        assert_eq!(renderer_mode(P::Gpu, false), M::Gpu);
-        assert_eq!(renderer_mode(P::Cpu, false), M::Cpu);
+        assert_eq!(renderer_mode(P::Auto), M::Auto, "the automatic switch");
+        assert_eq!(renderer_mode(P::Gpu), M::Gpu);
+        assert_eq!(renderer_mode(P::Cpu), M::Cpu);
     }
 
     #[test]
@@ -1314,7 +1291,7 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
         // a copy with its own settings folder (tests, portable) keeps its index there too
         let dir = match std::env::var_os("RUSTYFILES_CONFIG_DIR").map(std::path::PathBuf::from).or_else(rf_win::portable::data_dir) {
             Some(cfg) => cfg.join("index"),
-            None => std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("rustyfiles").join("index"),
+            None => std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("cairrin").join("index"),
         };
         // RUSTYFILES_INDEX_ROOTS="E:\;F:\" picks the roots (testing)
         let roots = match std::env::var("RUSTYFILES_INDEX_ROOTS") {

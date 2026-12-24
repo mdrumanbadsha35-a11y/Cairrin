@@ -46,181 +46,6 @@ pub mod gpui_platform_windows {
     }
 }
 
-pub mod dock {
-    pub use rf_win::dock::{layout, magnify, monitors, panel, preview, spring, startrecent, startuser, status_order};
-
-    pub mod cc_model {
-        pub const PARTS: &[&str] = &[];
-    }
-    pub mod parts {
-        use crate::settings::Settings;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "lowercase")]
-        pub enum Part { Desktop, Taskbar, WinKey, Switcher, TrayHost }
-        impl Part {
-            pub const ALL: [Part; 5] = [Part::Desktop, Part::Taskbar, Part::WinKey, Part::Switcher, Part::TrayHost];
-            pub fn field(self) -> &'static str {
-                match self {
-                    Part::Desktop => "shell_desktop_cover",
-                    Part::Taskbar => "shell_hide_taskbar",
-                    Part::WinKey => "shell_win_key",
-                    Part::Switcher => "shell_own_switcher",
-                    Part::TrayHost => "shell_tray_host",
-                }
-            }
-            pub fn from_field(name: &str) -> Option<Part> {
-                Self::ALL.into_iter().find(|p| p.field() == name)
-            }
-            pub fn own_value(self, _s: &Settings) -> bool { false }
-            pub fn set_own_value(self, _s: &mut Settings, _on: bool) {}
-            pub fn label(self) -> &'static str { "" }
-        }
-        pub fn hold_on_as_shell(_s: &mut Settings) {}
-    }
-    pub mod parts_status {
-        pub fn poll(_cx: &mut gpui::App) {}
-    }
-    pub mod actions {
-        use std::path::Path;
-        pub(crate) fn show_in_folder_args(_path: &Path) -> Vec<String> { Vec::new() }
-        pub(crate) fn run_rustyfiles(_args: Vec<String>) {}
-    }
-    pub mod side_card {
-        use gpui::*;
-        pub(crate) fn card(_p: &crate::theme::Palette, _s: &crate::settings::Settings, _cx: &mut App) -> AnyElement {
-            div().into_any_element()
-        }
-    }
-    pub mod size_pref {
-        pub use rf_settings::size_pref::*;
-    }
-    pub mod size_slider {
-        use gpui::*;
-        pub fn control(_p: &crate::theme::Palette, _s: &crate::settings::Settings, _cx: &mut App) -> AnyElement {
-            div().into_any_element()
-        }
-    }
-    pub mod weather_card {
-        pub fn cards() -> Vec<String> { Vec::new() }
-    }
-    pub mod control {
-        pub const APP: &str = "rustyfiles-dock";
-        #[derive(Debug, Clone, PartialEq, Eq, Default)]
-        pub struct MenuSettings;
-        impl MenuSettings {
-            pub fn decode(_msg: &str) -> Option<Self> { None }
-            pub fn of(_s: &crate::settings::Settings) -> Self { Self }
-            pub fn apply(&self, _s: &mut crate::settings::Settings) {}
-        }
-        pub fn start_early(_s: &crate::settings::Settings) -> bool { false }
-        pub fn start_if_wanted(_s: &crate::settings::Settings) {}
-        pub fn stop_for_update() {}
-        pub fn stop_now() -> bool { false }
-        pub fn sync_process(_s: &crate::settings::Settings) {}
-    }
-
-    pub fn acquire() -> Option<(rf_win::single_instance::InstanceGuard, futures::channel::mpsc::UnboundedReceiver<String>)> {
-        None
-    }
-    pub fn run(_rx: Option<futures::channel::mpsc::UnboundedReceiver<String>>, cx: &mut gpui::App) {
-        cx.quit();
-    }
-    pub fn restart_requested() -> bool { false }
-}
-
-pub mod shell {
-    pub mod desktop {
-        pub mod args {
-            use std::path::PathBuf;
-            pub const ARG: &str = "--desktop-preview";
-            pub const ENV_DIR: &str = "RUSTYFILES_DESKTOP_DIR";
-            #[derive(Debug, Clone, Default)]
-            pub struct PreviewArgs {
-                pub folder: Option<PathBuf>,
-                pub writable: bool,
-                pub monitor: Option<usize>,
-                pub ignored: Vec<String>,
-            }
-            pub fn parse(_args: &[String], _dir: Option<&str>) -> PreviewArgs { PreviewArgs::default() }
-        }
-        pub mod open {
-            pub fn mark(_msg: &str) {}
-        }
-        pub use crate::desktop_typeahead as typeahead;
-        pub fn open_preview(_args: args::PreviewArgs, cx: &mut gpui::App) { cx.quit(); }
-        pub fn window_open(_cx: &gpui::App) -> bool { false }
-    }
-    pub mod switcher {
-        pub const ARG: &str = "--switcher-preview";
-        pub fn open_preview(_cx: &mut gpui::App) -> bool { false }
-    }
-    pub mod probe {
-        pub const ARG: &str = "--shell-probe";
-        pub fn run() -> i32 { 0 }
-    }
-    pub mod keylayer {
-        pub fn watch_main(_cx: &mut gpui::App) {}
-    }
-    pub mod exits {
-        #[derive(Debug, Clone, Copy)]
-        pub enum Exit { AnotherHost, Normal }
-        pub fn log_exit(_why: Exit, _detail: &str) {}
-        pub fn on_panic(_info: &std::panic::PanicHookInfo<'_>) {}
-        pub fn after_run() {}
-    }
-    pub mod cover {
-        pub fn window_ids(_cx: &gpui::App) -> Vec<gpui::WindowId> { Vec::new() }
-        pub fn recover_explorer_icons() {}
-    }
-    pub mod timing {
-        pub fn mark(_label: &str) {}
-    }
-    pub mod lost_guard {
-        pub fn restart_if_lost() {}
-        // (no shell guard on Linux: no start looks for one)
-        pub fn looks_at_start(_first_arg: Option<&str>) -> bool { false }
-    }
-    pub fn is_host_arg(_arg: Option<&str>) -> bool { false }
-    pub fn note_host_start(_args: &[String]) {}
-}
-
-pub mod snip {
-    use gpui::*;
-    pub fn active(_cx: &App) -> bool { false }
-    pub fn is_arg(_arg: Option<&str>) -> bool { false }
-    pub fn run_standalone(cx: &mut App) { cx.quit(); }
-    pub fn settings_cards(_p: &crate::theme::Palette, _s: &crate::settings::Settings) -> Vec<AnyElement> { Vec::new() }
-}
-
-pub mod desktop_page {
-    use gpui::*;
-    pub fn entries() -> Vec<()> { Vec::new() }
-    pub fn page(_p: &crate::theme::Palette, _s: &crate::settings::Settings) -> Vec<AnyElement> { Vec::new() }
-}
-
-pub mod dock_page {
-    use gpui::*;
-    pub fn entries() -> Vec<()> { Vec::new() }
-    pub fn while_turkish(_body: impl Fn()) {}
-    pub fn switch_on_for_shell(_cx: &mut App) {}
-    pub(crate) fn opacity_slider(_p: &crate::theme::Palette, _s: &crate::settings::Settings, _cx: &mut App) -> AnyElement {
-        div().into_any_element()
-    }
-    pub fn page(
-        _p: &crate::theme::Palette,
-        _s: &crate::settings::Settings,
-        _size_slider: Option<AnyElement>,
-        _side_card: Option<AnyElement>,
-        _opacity_slider: Option<AnyElement>,
-    ) -> Vec<AnyElement> {
-        Vec::new()
-    }
-}
-
-pub mod taskbar_preview {
-    pub fn open(cx: &mut gpui::App) { cx.quit(); }
-}
-
 pub mod glass {
     use std::hash::Hash;
     use gpui::*;
@@ -353,10 +178,9 @@ pub mod update_splash {
 
 pub mod installer {
     use gpui::*;
-    pub const APP_ID: &str = "com.rustyfiles.linux";
-    pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
-    pub const DONATE: &str = "https://www.buymeacoffee.com/ozerguzel";
-    pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
+    pub const APP_ID: &str = "com.cairrin.linux";
+    pub const REPO: Option<&str> = None;
+    pub const IMPORTANT_MARK: &str = "<!-- Cairrin: important -->";
     pub fn window_app_id() -> &'static str { APP_ID }
 
     #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -393,9 +217,7 @@ pub mod installer {
     pub fn count_start(_cx: &mut App) {}
     pub fn count_window_from_none(_cx: &mut App) {}
     pub fn ask_first_start(_cx: &mut App) {}
-    pub fn donate_due(_s: &crate::settings::Settings) -> bool { false }
     pub fn star_due(_s: &crate::settings::Settings) -> bool { false }
-    pub fn donate_answered(_s: &mut crate::settings::Settings, _donated: bool) {}
 }
 
 pub mod fast_start {
@@ -465,18 +287,6 @@ pub mod convert_video_helper {
     pub const ARG: &str = "--convert-video-helper";
     pub fn is_arg(_first: Option<&str>) -> bool { false }
     pub fn run(_args: &[String]) -> i32 { 0 }
-}
-
-pub mod cursor_blur {
-    use std::sync::atomic::AtomicBool;
-    pub use rf_win::cursor_blur::ARG;
-    pub static MAIN_OWNER: AtomicBool = AtomicBool::new(false);
-    pub fn is_arg(_first: Option<&str>) -> bool { false }
-    pub fn run() -> i32 { 0 }
-    pub fn params(_s: &crate::settings::Settings) -> rf_win::cursor_blur::Params {
-        rf_win::cursor_blur::Params::default()
-    }
-    pub fn sync(_s: &crate::settings::Settings) {}
 }
 
 pub mod seer {

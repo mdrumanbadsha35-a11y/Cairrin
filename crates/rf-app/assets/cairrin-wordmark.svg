@@ -1,0 +1,17 @@
+<!-- Cairrin's wordmark: the logo and the name (Bricolage Grotesque, SIL OFL 1.1, see fonts/OFL.txt; brand.rs loads the font). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3500 1000">
+<svg x="0" y="0" width="1000" height="1000" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cwa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7f97"/><stop offset="1" stop-color="#1f4c61"/></linearGradient>
+    <linearGradient id="cwb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc0c8"/><stop offset="1" stop-color="#37889b"/></linearGradient>
+    <linearGradient id="cwc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc988"/><stop offset="1" stop-color="#f08a3c"/></linearGradient>
+  </defs>
+  <path d="M70 796c0-86 130-132 440-132s444 40 444 128c0 92-150 132-446 132S70 888 70 796z" fill="url(#cwa)"/>
+  <path d="M176 552c0-78 104-116 326-116s326 34 326 108c0 82-112 116-326 116S176 634 176 552z" fill="url(#cwb)"/>
+  <path d="M352 318c-4-92 66-160 168-160s170 60 170 144c0 90-64 130-168 130s-166-32-170-114z" fill="url(#cwc)"/>
+  <path d="M250 742c120-34 330-40 470-14" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="16" stroke-linecap="round"/>
+  <path d="M318 512c92-28 240-32 336-12" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="15" stroke-linecap="round"/>
+  <path d="M446 268c44-18 104-20 146-6" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="14" stroke-linecap="round"/>
+</svg>
+<text x="1090" y="735" font-family="'Bricolage Grotesque 96pt', 'Bricolage Grotesque 96pt SemiBold'" font-weight="600" font-size="720" fill="#f2f0ec">Cairrin</text>
+</svg>

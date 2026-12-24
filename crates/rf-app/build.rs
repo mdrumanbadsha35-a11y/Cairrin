@@ -51,7 +51,7 @@ fn build_info() {
 /// so they are left as they are.
 fn debug_stack() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") && std::env::var("OPT_LEVEL").as_deref() == Ok("0") {
-        println!("cargo:rustc-link-arg-bin=rustyfiles=/STACK:8388608");
+        println!("cargo:rustc-link-arg-bin=cairrin=/STACK:8388608");
     }
 }
 
@@ -72,9 +72,9 @@ fn delay_load() {
         "dwmapi", "dcomp", "dxgi", "d3d11", "dwrite", "pdh", "iphlpapi", "dxva2", "psapi", "wlanapi", "mpr", "powrprof", "d3dcompiler_47", "propsys",
         "oleacc", "mfplat", "setupapi", "cfgmgr32", "mf", "mfreadwrite", "wininet", "crypt32", "wintrust", "winhttp", "rstrtmgr", "secur32",
     ];
-    println!("cargo:rustc-link-arg-bin=rustyfiles=delayimp.lib");
+    println!("cargo:rustc-link-arg-bin=cairrin=delayimp.lib");
     for dll in LIBRARIES {
-        println!("cargo:rustc-link-arg-bin=rustyfiles=/DELAYLOAD:{dll}.dll");
+        println!("cargo:rustc-link-arg-bin=cairrin=/DELAYLOAD:{dll}.dll");
     }
 }
 
@@ -82,9 +82,9 @@ fn main() {
     build_info();
     delay_load();
     debug_stack();
-    println!("cargo:rerun-if-changed=rustyfiles.rc");
+    println!("cargo:rerun-if-changed=cairrin.rc");
     println!("cargo:rerun-if-changed=directlook.rc");
-    println!("cargo:rerun-if-changed=assets/rustyfiles.ico");
+    println!("cargo:rerun-if-changed=assets/cairrin.ico");
     println!("cargo:rerun-if-changed=assets/directlook.ico");
     // each exe gets its own name (Windows shows FileDescription in Open with / Task Manager)
     // The .rc files say 0.1.0 as a placeholder: the version resource (Task Manager, Properties →
@@ -98,10 +98,10 @@ fn main() {
         let commas = format!("{},{},{},0", nums.first().unwrap_or(&0), nums.get(1).unwrap_or(&0), nums.get(2).unwrap_or(&0));
         let out_assets = out.join("assets");
         let _ = std::fs::create_dir_all(&out_assets);
-        let _ = std::fs::copy(dir.join("assets/rustyfiles.ico"), out_assets.join("rustyfiles.ico"));
+        let _ = std::fs::copy(dir.join("assets/cairrin.ico"), out_assets.join("cairrin.ico"));
         let _ = std::fs::copy(dir.join("assets/directlook.ico"), out_assets.join("directlook.ico"));
         // (DirectLook has no program of its own any more: it runs in rustyfiles.exe; directlook.exe is rf-launcher's small stub)
-        for (rc, bin) in [("rustyfiles.rc", "rustyfiles")] {
+        for (rc, bin) in [("cairrin.rc", "cairrin")] {
             let text = std::fs::read_to_string(dir.join(rc)).expect("read .rc")
                 .replace("0,1,0,0", &commas)
                 .replace("\"0.1.0\"", &format!("\"{ver}\""));

@@ -265,7 +265,7 @@ pub fn page(p: &Palette, s: &Settings) -> Vec<AnyElement> {
                 p,
                 L::AppWindow,
                 t!("Dosya türlerine göre programlar").into(),
-                Some(t!("Bir dosya türü için kendi program listenizi yapın: listedeki ilk program o türü çift tıklamada açar, hepsi sağ tık menüsündeki \"Birlikte aç\"ın başında durur. Programlar yollarıyla verilir; Windows'un tanımadığı bir program da olabilir. Bu listelere yalnızca rustyfiles uyar, Windows'un varsayılan programları değişmez.").into()),
+                Some(t!("Bir dosya türü için kendi program listenizi yapın: listedeki ilk program o türü çift tıklamada açar, hepsi sağ tık menüsündeki \"Birlikte aç\"ın başında durur. Programlar yollarıyla verilir; Windows'un tanımadığı bir program da olabilir. Bu listelere yalnızca Cairrin uyar, Windows'un varsayılan programları değişmez.").into()),
                 Some(button("or-new", p, t!("Yeni tür"), |window, cx| ask_exts(None, window, cx))),
             ))
             .into_any_element(),
@@ -307,6 +307,24 @@ mod tests {
 
     use super::{exts_answer, rule_line};
 
+    /// For tests that compare texts: the interface language is one process-wide value and one test of `i18n` switches it for a few
+    /// milliseconds, so a test that reads the Turkish keys runs its body again when the language was not Turkish all the way through.
+    fn while_turkish(body: impl Fn()) {
+        for _ in 0..400 {
+            if crate::i18n::is_tr() {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&body));
+                if crate::i18n::is_tr() {
+                    if let Err(e) = result {
+                        std::panic::resume_unwind(e);
+                    }
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the interface language did not settle on Turkish");
+    }
+
     fn rule(exts: &[&str], programs: &[&str], double_click: bool) -> OpenRule {
         OpenRule { exts: exts.iter().map(|s| s.to_string()).collect(), programs: programs.iter().map(|s| s.to_string()).collect(), double_click }
     }
@@ -314,7 +332,7 @@ mod tests {
     #[test]
     fn the_dialog_takes_extensions_and_says_what_is_wrong_with_the_rest() {
         let rules = [rule(&["dll", "sys"], &[], true), rule(&["js"], &[], true)];
-        crate::dock_page::while_turkish(|| {
+        while_turkish(|| {
             assert_eq!(exts_answer(&rules, None, ".bin, DAT"), Ok(vec!["bin".to_string(), "dat".to_string()]));
             assert_eq!(exts_answer(&rules, Some(0), "dll, sys, bin"), Ok(vec!["dll".to_string(), "sys".to_string(), "bin".to_string()]), "a list keeps its own extensions");
             assert_eq!(exts_answer(&rules, None, "  "), Err("En az bir uzantı yazın.".to_string()));
@@ -326,7 +344,7 @@ mod tests {
 
     #[test]
     fn a_lists_line_says_what_a_double_click_does() {
-        crate::dock_page::while_turkish(|| {
+        while_turkish(|| {
             assert_eq!(rule_line(&rule(&["dll"], &[r"C:\t\dnSpy.exe", r"C:\t\ghidraRun.bat"], true)), "Çift tıklama: dnSpy");
             assert!(rule_line(&rule(&["exe"], &[r"C:\t\ghidraRun.bat"], false)).starts_with("Çift tıklama Windows'un varsayılanıyla açar"));
             assert!(rule_line(&rule(&["dll"], &[], true)).starts_with("Henüz program yok"));

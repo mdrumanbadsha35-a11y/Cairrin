@@ -109,7 +109,7 @@ pub fn set_min_size(hwnd: isize, size: Option<(u16, u16)>) {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
     let h = HWND(hwnd as *mut _);
-    let name = windows::core::w!("rustyfiles.MinSize");
+    let name = windows::core::w!("cairrin.MinSize");
     unsafe {
         match size {
             Some((w, hh)) => {
@@ -813,7 +813,7 @@ mod hide_tests {
     #[test]
     fn hide_takes_a_window_off_screen_without_sending_move_or_size() {
         let inst = unsafe { GetModuleHandleW(None) }.unwrap();
-        let class = w!("rustyfiles-hide-test-win");
+        let class = w!("cairrin-hide-test-win");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
         unsafe { RegisterClassW(&wc) };
 

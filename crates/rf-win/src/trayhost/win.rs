@@ -601,7 +601,7 @@ impl TrayWindow for Win32Window {
 }
 
 const CHILD_CLASS_W: PCWSTR = w!("TrayNotifyWnd");
-const BAND_CLASS_W: PCWSTR = w!("RustyfilesTaskband");
+const BAND_CLASS_W: PCWSTR = w!("cairrinTaskband");
 /// "TaskbandHWND" in UTF-16, without its NUL.
 const TASKBAND_W: &[u16] = &[84, 97, 115, 107, 98, 97, 110, 100, 72, 87, 78, 68];
 
@@ -934,7 +934,7 @@ fn host_thread(cfg: &TrayHostConfig, shared: Arc<Shared>, hs: &Handshake, ready:
     let tc = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     TASKBAR_CREATED.with(|c| c.set(tc));
     ALLOW_VISIBLE.with(|v| v.set(cfg.visible));
-    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "rustyfiles.exe".into());
+    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "cairrin.exe".into());
     let relay = RelayCore::new(Win32Finder, Win32Sender { timeout_ms: FORWARD_TIMEOUT_MS }, SelfIdentity { hwnd: 0, pid: std::process::id(), exe });
     let core_cfg = CoreConfig {
         log_only: cfg.log_only,
@@ -1167,12 +1167,12 @@ mod gdi_tests {
         assert!(!reclaim_own_shared_handle(0));
         assert!(!reclaim_own_shared_handle(0x1234));
         assert!(!reclaim_own_shared_handle(-1));
-        let atom = unsafe { GlobalAddAtomW(w!("rustyfiles_test_non_marc_atom")) };
+        let atom = unsafe { GlobalAddAtomW(w!("cairrin_test_non_marc_atom")) };
         assert!(atom >= 0xC000);
         assert!(!reclaim_own_shared_handle(atom as isize), "unrelated global atoms must never be freed");
         let mut buf = [0u16; 64];
         let len = unsafe { GlobalGetAtomNameW(atom, &mut buf) } as usize;
-        assert_eq!(String::from_utf16_lossy(&buf[..len]), "rustyfiles_test_non_marc_atom");
+        assert_eq!(String::from_utf16_lossy(&buf[..len]), "cairrin_test_non_marc_atom");
         unsafe {
             GlobalDeleteAtom(atom);
         }

@@ -128,12 +128,14 @@ const MAX: usize = 4000;
 enum WriteJob {
     Layouts(std::path::PathBuf, HashMap<String, FolderLayout>),
     Columns(std::path::PathBuf, HashMap<String, crate::settings::ColumnPrefs>),
+    StripWidths(std::path::PathBuf, HashMap<String, u16>),
 }
 
 fn write_job(job: WriteJob) -> Result<(), String> {
     let (path, text) = match job {
         WriteJob::Layouts(path, map) => (path, serde_json::to_vec(&map)),
         WriteJob::Columns(path, map) => (path, serde_json::to_vec(&map)),
+        WriteJob::StripWidths(path, map) => (path, serde_json::to_vec(&map)),
     };
     let text = text.map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(dir) = path.parent() {
@@ -323,6 +325,76 @@ pub fn set_columns(path: &Path, cols: crate::settings::ColumnPrefs, cx: &mut App
     .detach();
 }
 
+// ------------------------------------------------------------------ the Column view's widths
+
+/// How wide a folder's column stands in the Column view, for the folders whose column was dragged or fitted (issue 1306: every
+/// column was 250 px and a longer name could not be read). By folder, so a column keeps its width while a walk down the tree moves it
+/// from the last place to the ones left of it. In a file of its own, `column-view-widths.json`: `layouts.json` stays as older builds
+/// read it.
+#[derive(Default)]
+struct StripWidths {
+    map: HashMap<String, u16>,
+    loaded: bool,
+    dirty_gen: u64,
+}
+impl Global for StripWidths {}
+
+fn strip_file() -> Option<std::path::PathBuf> {
+    crate::settings::app_dir().map(|d| d.join("column-view-widths.json"))
+}
+
+fn strip_store(cx: &mut App) -> &mut StripWidths {
+    if !cx.has_global::<StripWidths>() {
+        cx.set_global(StripWidths::default());
+    }
+    let s = cx.global_mut::<StripWidths>();
+    if !s.loaded {
+        s.loaded = true;
+        if let Some(text) = strip_file().and_then(|f| std::fs::read_to_string(f).ok()) {
+            s.map = serde_json::from_str(&text).unwrap_or_default();
+        }
+    }
+    s
+}
+
+/// The width `path`'s column was given in the Column view, if any.
+pub fn strip_width(path: &Path, cx: &mut App) -> Option<f32> {
+    strip_store(cx).map.get(&key(path)).map(|&w| f32::from(w))
+}
+
+/// Keeps `width` as `path`'s own in the Column view (written in the background, a drag's many changes once).
+pub fn set_strip_width(path: &Path, width: f32, cx: &mut App) {
+    let s = strip_store(cx);
+    let width = width.round() as u16;
+    if s.map.get(&key(path)) == Some(&width) {
+        return;
+    }
+    if s.map.len() >= MAX {
+        let drop: Vec<String> = s.map.keys().take(MAX / 2).cloned().collect();
+        for k in drop {
+            s.map.remove(&k);
+        }
+    }
+    s.map.insert(key(path), width);
+    s.dirty_gen += 1;
+    let gen_ = s.dirty_gen;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
+        let _ = cx.update(|cx| {
+            let s = strip_store(cx);
+            if s.dirty_gen != gen_ {
+                return;
+            }
+            if let Some(f) = strip_file() {
+                write_later(WriteJob::StripWidths(f, s.map.clone()));
+            } else {
+                log::error!("layout: no configuration directory");
+            }
+        });
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -363,7 +435,7 @@ mod tests {
     #[test]
     fn layout_writer_keeps_the_last_queued_snapshot() {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("rustyfiles-layout-writer-{}-{stamp}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cairrin-layout-writer-{}-{stamp}", std::process::id()));
         let file = dir.join("layouts.json");
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || write_jobs(rx));

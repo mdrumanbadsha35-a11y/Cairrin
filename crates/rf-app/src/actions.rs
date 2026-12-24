@@ -594,8 +594,6 @@ mod tests {
     #[test]
     fn saved_shortcuts_keep_their_action_names() {
         assert_eq!(NewTab.name(), "rustyfiles::NewTab");
-        #[cfg(windows)]
-        assert_eq!(crate::shell::desktop::IconsLarge.name(), "rustyfiles_desktop::IconsLarge");
     }
 
     fn key(keys: &str) -> Keystroke {

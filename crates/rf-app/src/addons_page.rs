@@ -441,7 +441,7 @@ fn description(id: &str) -> Option<&'static str> {
 fn details(info: &AddonInfo) -> Option<String> {
     let own = match info.id.as_str() {
         "hyperdrive" => Some(t!("hyperdrive, rclone kullanır. Bulut klasörlerini sekmelerde açabilir, aktarımları Durum Merkezi'nde izleyebilirsiniz. hyperdrive'ı kaldırsanız da hesaplarınız rclone yapılandırmasında kalır.")),
-        "hyperdownload" => Some(t!("Tarayıcının indirmelerini devralan indirme yöneticisi. Bir dosyayı birçok bağlantıya bölerek indirir; duraklatılan ya da kesilen indirme kaldığı yerden sürer. Torrent dosyalarını ve magnet bağlantılarını da indirir. İndirilenler rustyfiles'ın içinde, kendi sayfasında listelenir.")),
+        "hyperdownload" => Some(t!("Tarayıcının indirmelerini devralan indirme yöneticisi. Bir dosyayı birçok bağlantıya bölerek indirir; duraklatılan ya da kesilen indirme kaldığı yerden sürer. Torrent dosyalarını ve magnet bağlantılarını da indirir. İndirilenler Cairrin'in içinde, kendi sayfasında listelenir.")),
         "hypertask" => Some(t!("Windows Görev Yöneticisi'nin yerine geçebilen görev yöneticisi: çalışan işlemleri ve hizmetleri listeler; işlemci, bellek, disk, ağ ve ekran kartı kullanımını gösterir.")),
         "inalterm" => Some(t!("Bir terminal: panelleri bölünebilir, yanında bir dosya ağacı vardır; HyperGlass zeminini ve Zed temalarını kullanır.")),
         _ => None,
@@ -455,7 +455,7 @@ fn usage(info: &AddonInfo) -> Option<String> {
         "hyperdrive" => Some(t!("Kurulumdan sonra aşağıdaki “hyperdrive hesaplarını göster” seçeneğini açın. Bir hesap ekleyip kenar çubuğundan seçin.")),
         "hyperdownload" => Some(t!("Kurulunca kenar çubuğuna hyperdownload satırı gelir; indirmeler orada görünür. Tarayıcıdan indirme alması için aşağıdaki tarayıcı uzantısını tarayıcınıza yükleyin. İndirme klasörünü ve sayfanın sekmede mi ayrı pencerede mi açılacağını aşağıdaki ayarlardan seçersiniz.")),
         "hypertask" => Some(t!("Aç düğmesiyle ya da Başlat menüsünden başlatılır; isterseniz masaüstüne kısayolu konur. Aşağıdaki ayar açıkken Dock'un sağ tık menüsündeki ve Başlat'taki Görev Yöneticisi de HyperTask'ı açar.")),
-        "inalterm" => Some(t!("Aç düğmesiyle ya da Başlat menüsünden başlatılır. Kuruluyken rustyfiles'ın terminal seçiminde de yer alır: \"Terminalde aç\" komutu klasörü inalterm'de açabilir.")),
+        "inalterm" => Some(t!("Aç düğmesiyle ya da Başlat menüsünden başlatılır. Kuruluyken Cairrin'in terminal seçiminde de yer alır: \"Terminalde aç\" komutu klasörü inalterm'de açabilir.")),
         _ => None,
     };
     own.map(str::to_string).or_else(|| info.usage.clone()).filter(|t| !t.trim().is_empty())
@@ -1081,7 +1081,7 @@ fn decode_logo(bytes: &[u8], url: &str) -> Option<Arc<RenderImage>> {
 
 /// Whether an add-on has settings of its own in rustyfiles (its card gets a "Settings" button).
 fn has_settings(id: &str) -> bool {
-    id == crate::hyperdownload::ID || id == "hypertask" || id == crate::ctx_menu::INALTERM || id == "hypersnip" || (cfg!(windows) && id == "hyperdrive")
+    id == crate::hyperdownload::ID || id == crate::ctx_menu::INALTERM || id == "hypersnip" || (cfg!(windows) && id == "hyperdrive")
 }
 
 /// hypersnip's drawing tools as its card shows them: read from its file the first time (true, its default, until then).
@@ -1205,8 +1205,8 @@ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App)
                 out.push(card(
                     p,
                     L::PanelTop,
-                    t!("İndirilenler rustyfiles sekmesinde açılsın"),
-                    Some(t!("Kenar çubuğundaki hyperdownload satırı, hyperdownload'ın kendi penceresi yerine rustyfiles'ın sayfasını açar")),
+                    t!("İndirilenler Cairrin sekmesinde açılsın"),
+                    Some(t!("Kenar çubuğundaki hyperdownload satırı, hyperdownload'ın kendi penceresi yerine Cairrin'in sayfasını açar")),
                     crate::settings_view::switch("hd-in-tab", p, in_tab, move |_, cx| crate::settings::update(cx, |s| s.hd_downloads_in_tab = !in_tab)),
                 ));
             }
@@ -1228,7 +1228,7 @@ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App)
             out.push(card(
                 p,
                 L::SquareTerminal,
-                t!("rustyfiles'ın terminali inalterm olsun"),
+                t!("Cairrin'in terminali inalterm olsun"),
                 Some(t!("Sağ tık menüsündeki \"Terminalde aç\" ve \"Terminalde yönetici olarak aç\" satırları, araç çubuğundaki terminal düğmesi ve kısayolu inalterm'i açar. Kapalıyken terminal kendiliğinden seçilir; başka bir terminali Ayarlar'daki terminal seçiminden belirleyebilirsiniz.")),
                 crate::settings_view::switch("addon-inalterm-default", p, on, move |_, cx| {
                     crate::settings::update(cx, |s| s.choose_terminal(if on { String::new() } else { crate::ctx_menu::INALTERM.to_string() }))
@@ -1237,14 +1237,6 @@ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App)
         }
         "hypersnip" => {
             out.push(heading(p, t!("hypersnip ayarları"), None));
-            let snip = cx.global::<crate::settings::Settings>().hypersnip_snip;
-            out.push(card(
-                p,
-                L::Scissors,
-                t!("Ekran alıntısını hypersnip alsın"),
-                Some(t!("Win+Shift+S, kontrol merkezindeki Ekran alıntısı düğmesi ve rustyfiles --snip, rustyfiles'ın kendi alıntısı yerine hypersnip'i açar. hypersnip açılamazsa rustyfiles'ın kendi alıntısı çalışır.")),
-                crate::settings_view::switch("addon-hypersnip-snip", p, snip, move |_, cx| crate::settings::update(cx, |s| s.hypersnip_snip = !snip)),
-            ));
             // (the same switch as the pen button on hypersnip's toolbar: its setting "Copy as soon as a region is drawn", turned around)
             let on = hypersnip_tools(cx);
             out.push(card(
@@ -1253,26 +1245,6 @@ fn addon_settings(id: &str, info: Option<&AddonInfo>, p: &Palette, cx: &mut App)
                 t!("Bölge seçilince çizim araçları açılsın"),
                 Some(t!("Seçilen bölgenin yanında oklar, şekiller, yazı, bulanıklaştırma gibi araçlar çıkar; Enter ya da Ctrl+C ile kopyalanır. Kapalıyken bölge çizilir çizilmez panoya kopyalanır. Aynı düğme hypersnip'in araç çubuğunda da var.")),
                 crate::settings_view::switch("addon-hypersnip-tools", p, on, move |_, cx| set_hypersnip_tools(!on, cx)),
-            ));
-        }
-        "hypertask" => {
-            out.push(heading(p, t!("HyperTask ayarları"), None));
-            let on = cx.global::<crate::settings::Settings>().dock_hypertask;
-            out.push(card(
-                p,
-                L::Activity,
-                t!("Windows Görev Yöneticisi yerine HyperTask'ı aç"),
-                Some(t!("Dock'un sağ tık menüsündeki ve Başlat'taki Görev Yöneticisi, HyperTask kuruluysa onu açar (Ayarlar › Eklentiler). Kurulu değilse Windows'un Görev Yöneticisi eskisi gibi açılır.")),
-                crate::settings_view::switch("addon-hypertask-dock", p, on, move |_, cx| crate::settings::update(cx, |s| s.dock_hypertask = !on)),
-            ));
-            // (no administrator right and no registry change: rustyfiles' own keyboard layer catches the keys, so it works while rustyfiles runs)
-            let key_on = cx.global::<crate::settings::Settings>().hypertask_key;
-            out.push(card(
-                p,
-                L::Keyboard,
-                t!("Ctrl+Shift+Esc HyperTask'i açsın"),
-                Some(t!("Ctrl+Shift+Esc tuşlarına basınca Windows'un Görev Yöneticisi yerine HyperTask açılır. Yönetici izni ya da kayıt defteri değişikliği gerekmez; rustyfiles çalışırken geçerlidir. HyperTask kurulu değilse ya da açılamazsa Windows'un Görev Yöneticisi açılır.")),
-                crate::settings_view::switch("addon-hypertask-key", p, key_on, move |_, cx| crate::settings::update(cx, |s| s.hypertask_key = !key_on)),
             ));
         }
         _ => {}
@@ -1745,7 +1717,7 @@ fn addon_row(info: &AddonInfo, p: &Palette, cx: &mut App) -> AnyElement {
                 .text_xs()
                 .text_color(p.text_secondary)
                 .child(Icon::new(L::ShieldAlert).size(px(13.)).text_color(p.text_tertiary))
-                .child(div().flex_1().min_w_0().child(t!("Bu eklentiyi rustyfiles değil, yazarı yapıyor. İndirilen dosya listedeki sürümle karşılaştırılır; ama eklenti her program gibi sizin yetkilerinizle çalışır. Yalnızca yazarına güveniyorsanız kurun."))),
+                .child(div().flex_1().min_w_0().child(t!("Bu eklentiyi Cairrin değil, yazarı yapıyor. İndirilen dosya listedeki sürümle karşılaştırılır; ama eklenti her program gibi sizin yetkilerinizle çalışır. Yalnızca yazarına güveniyorsanız kurun."))),
         );
     }
     body = body.child(meta).child(div().pt_1().child(footer));
@@ -2077,7 +2049,7 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         v_flex()
             .pb_1()
             // (the page's title, "Eklenti mağazası", is the Settings shell's own)
-            .child(div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")))
+            .child(div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(t!("Eklentiler Cairrin'e ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, Cairrin'in listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")))
             .into_any_element(),
     ];
     let st = state(cx);
@@ -2270,7 +2242,7 @@ mod tests {
         for a in &list.addons {
             assert!(a.icon.as_deref().is_some_and(|u| u.starts_with("https://")), "{} has no logo", a.id);
         }
-        assert!(has_settings("hyperdownload") && has_settings("hypertask") && has_settings("inalterm") && !has_settings("battray"));
+        assert!(has_settings("hyperdownload") && has_settings("inalterm") && !has_settings("battray"));
         assert_eq!(has_settings("hyperdrive"), cfg!(windows));
         // inalterm becomes the terminal when it is installed, unless a terminal was chosen by hand; no other add-on touches it
         assert_eq!(super::terminal_after_install("inalterm", ""), Some("inalterm".to_string()));

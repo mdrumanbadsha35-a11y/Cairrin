@@ -312,7 +312,7 @@ pub fn move_out_of_the_app_folder() -> Vec<String> {
         let _ = std::fs::rename(old.join("logos"), new.join("logos"));
     }
     if !moved.is_empty() {
-        log::info!("add-ons: moved out of rustyfiles' own folder to {}: {}", new.display(), moved.join(", "));
+        log::info!("add-ons: moved out of Cairrin' own folder to {}: {}", new.display(), moved.join(", "));
         CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     moved
@@ -352,7 +352,7 @@ fn move_addons(old: &Path, new: &Path) -> Vec<String> {
                 let _ = std::fs::rename(to.join(&name), from.join(&name));
             }
             let _ = std::fs::remove_dir(&to);
-            log::info!("add-ons: {id} is in use, it stays in rustyfiles' own folder until a later start");
+            log::info!("add-ons: {id} is in use, it stays in Cairrin' own folder until a later start");
             continue;
         }
         // (the folder goes when nothing of it is left; the extension's folder keeps it otherwise)
@@ -653,7 +653,7 @@ fn downloads_in(releases: &serde_json::Value) -> Option<u64> {
 fn github_json(path: &str) -> Result<serde_json::Value, String> {
     let resp = agent_with(std::time::Duration::from_secs(20))
         .get(format!("https://api.github.com/{path}"))
-        .header("User-Agent", concat!("rustyfiles/", env!("CARGO_PKG_VERSION")))
+        .header("User-Agent", concat!("cairrin/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| e.to_string())?;
@@ -1041,9 +1041,9 @@ mod tests {
     #[test]
     fn a_start_entry_follows_the_add_on_and_leaves_other_shortcuts_alone() {
         use std::path::Path;
-        let ours = |p: &Path| p.starts_with(r"C:\a\rustyfiles-addons");
-        let v1 = Path::new(r"C:\a\rustyfiles-addons\inalterm\0.1.3\inalterm.exe");
-        let v2 = Path::new(r"C:\a\rustyfiles-addons\inalterm\0.1.4\inalterm.exe");
+        let ours = |p: &Path| p.starts_with(r"C:\a\cairrin-addons");
+        let v1 = Path::new(r"C:\a\cairrin-addons\inalterm\0.1.3\inalterm.exe");
+        let v2 = Path::new(r"C:\a\cairrin-addons\inalterm\0.1.4\inalterm.exe");
         let own = Path::new(r"D:\dev\inalterm\target\release\inalterm.exe");
         assert_eq!(super::start_entry_action(None, Some(v1), true, ours), Some(true), "installed, no entry: written");
         assert_eq!(super::start_entry_action(None, Some(v1), false, ours), None, "no desktop shortcut unless asked for");
@@ -1071,8 +1071,8 @@ mod tests {
     #[test]
     fn add_ons_live_beside_the_app_folder_and_a_test_copy_keeps_its_own() {
         use std::path::Path;
-        let base = Path::new(r"C:\Users\u\AppData\Local\rustyfiles");
-        assert_eq!(super::root_for(base, false), Path::new(r"C:\Users\u\AppData\Local\rustyfiles-addons"));
+        let base = Path::new(r"C:\Users\u\AppData\Local\cairrin");
+        assert_eq!(super::root_for(base, false), Path::new(r"C:\Users\u\AppData\Local\cairrin-addons"));
         assert_eq!(super::root_for(base, true), base.join("addons"));
     }
 
@@ -1080,7 +1080,7 @@ mod tests {
     fn add_ons_move_out_whole_and_the_extension_stays() {
         let t = std::env::temp_dir().join(format!("rf-addons-move-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
-        let (old, new) = (t.join("rustyfiles").join("addons"), t.join("rustyfiles-addons"));
+        let (old, new) = (t.join("cairrin").join("addons"), t.join("cairrin-addons"));
         let term = old.join("inalterm");
         std::fs::create_dir_all(term.join("0.1.3")).unwrap();
         std::fs::write(term.join("0.1.3").join("inalterm.exe"), b"x").unwrap();
@@ -1114,7 +1114,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let t = std::env::temp_dir().join(format!("rf-addons-busy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
-        let (old, new) = (t.join("rustyfiles").join("addons"), t.join("rustyfiles-addons"));
+        let (old, new) = (t.join("cairrin").join("addons"), t.join("cairrin-addons"));
         let a = old.join("hypertask");
         std::fs::create_dir_all(a.join("2.0.0")).unwrap();
         std::fs::write(a.join("2.0.0").join("hypertask.exe"), b"x").unwrap();
@@ -1158,7 +1158,7 @@ mod tests {
     fn who_made_an_addon_defaults_to_rustyfiles() {
         let m: Manifest = serde_json::from_str(
             r#"{"addons":[{"id":"a","name":"A","version":"1.0.0","license":"MIT","source":"s"},
-                          {"id":"b","name":"B","version":"1.0.0","license":"MIT","source":"s","by":"rustyfiles"},
+                          {"id":"b","name":"B","version":"1.0.0","license":"MIT","source":"s","by":"Cairrin"},
                           {"id":"c","name":"C","version":"1.0.0","license":"MIT","source":"s","by":"Community","author":"chip"},
                           {"id":"d","name":"D","version":"1.0.0","license":"MIT","source":"s","by":"somebody new"}]}"#,
         )

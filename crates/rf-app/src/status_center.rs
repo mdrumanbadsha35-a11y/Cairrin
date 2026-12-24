@@ -167,40 +167,12 @@ pub struct Ops {
     expanded: HashSet<u64>,
 }
 
-/// What [`Ops::glance`] says.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Glance {
-    /// The newest running operation: its title and how far it is in percent (`None` before the first progress report).
-    pub running: Option<(String, Option<u32>)>,
-    /// The newest failed operation: its id (the same one is not news twice) and the reason.
-    pub failed: Option<(u64, String)>,
-}
-
-/// How far an operation is in percent: by its bytes when its engine counts them (a big file, a download), else by its items.
-/// (Discord, a HyperDownload torrent: the status bar said 0% at half way, as a download is one item until it ends; its card, which
-/// goes by the bytes, said 55%.)
-fn percent_of(done: u32, total: u32, (bytes_done, bytes_total): (u64, u64)) -> Option<u32> {
-    if bytes_total > 0 {
-        return Some((u128::from(bytes_done.min(bytes_total)) * 100 / u128::from(bytes_total)) as u32);
-    }
-    (total > 0).then(|| (u64::from(done) * 100 / u64::from(total)).min(100) as u32)
-}
-
 /// The same as [`percent_of`], from 0 to 1: the status bar's strip, the cards' bars and the button's ring.
 fn fraction_of(done: u32, total: u32, (bytes_done, bytes_total): (u64, u64)) -> Option<f32> {
     if bytes_total > 0 {
         return Some((bytes_done.min(bytes_total) as f64 / bytes_total as f64) as f32);
     }
     (total > 0).then(|| (done as f32 / total as f32).clamp(0.0, 1.0))
-}
-
-fn glance_of(ops: &[OpState]) -> Glance {
-    let running = ops.iter().rev().find(|o| o.phase == OpPhase::Running).map(|o| (o.title.clone(), percent_of(o.done, o.total, o.bytes.get())));
-    let failed = ops.iter().rev().find_map(|o| match &o.phase {
-        OpPhase::Failed(why) => Some((o.id, why.clone())),
-        _ => None,
-    });
-    Glance { running, failed }
 }
 
 /// Finished operations kept in the list (Files keeps them until "Clear").
@@ -292,18 +264,8 @@ impl Ops {
         self.ops.iter().find(|o| o.id == id).map(|o| (o.title.clone(), o.phase.clone(), o.started.elapsed()))
     }
 
-    /// The newest running operation for HyperIsland: its id, title and how far it is in percent (`None` before the first report).
-    pub fn newest_running(&self) -> Option<(u64, String, Option<u32>)> {
-        self.ops.iter().rev().find(|o| o.phase == OpPhase::Running).map(|o| (o.id, o.title.clone(), percent_of(o.done, o.total, o.bytes.get())))
-    }
-
     pub fn running(&self) -> usize {
         self.ops.iter().filter(|o| o.phase == OpPhase::Running).count()
-    }
-
-    /// For a window that has no Status Center button of its own (the desktop): the newest running operation and the newest failure.
-    pub fn glance(&self) -> Glance {
-        glance_of(&self.ops)
     }
 
     /// What the taskbar buttons show: the running operations' progress, yellow when all are
@@ -1035,17 +997,6 @@ fn paste_prompt_window(origin: AnyWindowHandle, cx: &App) -> Option<AnyWindowHan
         return Some(origin);
     }
     crate::workspace::browser_windows(cx).first().copied().or_else(|| cx.active_window()).or_else(|| cx.windows().first().copied())
-}
-
-/// Pastes the clipboard's VIRTUAL files into `dest`: files that exist only in the program that copied them, which hands their bytes
-/// over while they are written (`rf_win::vfiles`, which says what is written and what never is). A tracked operation like a copy:
-/// its progress is in bytes when the source told the sizes and in files when it did not, and it can be cancelled. Then `after` on
-/// the UI thread with the top-level items that arrived. Not into an archive.
-///
-/// Names already in the folder are asked about first, as Explorer asks (issue 673: files copied in a Remote Desktop window were
-/// pasted as "test (2).txt" where Explorer offers to replace them): replace, skip, keep both, or cancel the paste.
-pub fn paste_virtual(cx: &mut App, dest: std::path::PathBuf, after: impl FnOnce(Vec<std::path::PathBuf>, &mut App) + 'static) {
-    paste_virtual_with_owner(cx, None, dest, after);
 }
 
 pub(crate) fn paste_virtual_with_owner(
@@ -2862,7 +2813,7 @@ mod tests {
     }
 
     use super::plan_upload;
-    use super::{Glance, OpPhase, OpState, Ops, Ordering, Question, fmt_duration_with, glance_of, shown_in};
+    use super::{OpPhase, OpState, Ops, Ordering, Question, fmt_duration_with, shown_in};
     use rf_core::transfer::{self as xfer, Stage};
     use rf_win::fastcopy::Resolve;
     use std::time::{Duration, Instant};
@@ -2925,33 +2876,6 @@ mod tests {
 
     fn op(id: u64, title: &str, phase: OpPhase, done: u32, total: u32) -> OpState {
         OpState { total, done, phase, ..OpState::new(id, title.into(), Default::default(), Default::default(), Default::default()) }
-    }
-
-    #[test]
-    fn a_window_without_a_status_button_sees_the_running_operation_and_the_failure() {
-        assert_eq!(glance_of(&[]), Glance::default());
-        let ops = [
-            op(1, "old", OpPhase::Failed("access denied".into()), 3, 3),
-            op(2, "copy", OpPhase::Done, 5, 5),
-            op(3, "move", OpPhase::Running, 1, 4),
-            op(4, "later", OpPhase::Running, 0, 0),
-        ];
-        let g = glance_of(&ops);
-        assert_eq!(g.running, Some(("later".into(), None)), "the newest running one; no percentage before the first report");
-        assert_eq!(g.failed, Some((1, "access denied".into())));
-        let g = glance_of(&ops[..3]);
-        assert_eq!(g.running, Some(("move".into(), Some(25))));
-        // a download is one item until it ends: its bytes say how far it is
-        assert_eq!(super::percent_of(0, 1, (170, 309)), Some(55));
-        assert_eq!(super::percent_of(1, 4, (0, 0)), Some(25), "no bytes counted: by the items");
-        assert_eq!(super::percent_of(0, 0, (0, 0)), None);
-        assert_eq!(super::fraction_of(0, 1, (170, 340)), Some(0.5));
-        assert_eq!(super::fraction_of(1, 4, (0, 0)), Some(0.25));
-        // the newest failure wins, and a finished operation is not "running"
-        let ops = [op(1, "a", OpPhase::Failed("x".into()), 0, 1), op(2, "b", OpPhase::Failed("y".into()), 0, 1), op(3, "c", OpPhase::Cancelled, 0, 1)];
-        assert_eq!(glance_of(&ops), Glance { running: None, failed: Some((2, "y".into())) });
-        // done past total does not exceed 100
-        assert_eq!(glance_of(&[op(1, "z", OpPhase::Running, 9, 4)]).running, Some(("z".into(), Some(100))));
     }
 
     #[test]
@@ -3500,9 +3424,9 @@ fn update_row(p: &Palette) -> Option<AnyElement> {
     use crate::installer::State;
     let store = matches!(crate::installer::state(), State::StoreUpdate);
     let (title, detail, pct, ready) = match crate::installer::state() {
-        State::Downloading(v, pct) => (t!("rustyfiles {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
-        State::Preparing(v) => (t!("rustyfiles {v} hazırlanıyor").replace("{v}", &v), t!("Hazırlanıyor…").to_string(), None, false),
-        State::Ready(v) => (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
+        State::Downloading(v, pct) => (t!("Cairrin {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
+        State::Preparing(v) => (t!("Cairrin {v} hazırlanıyor").replace("{v}", &v), t!("Hazırlanıyor…").to_string(), None, false),
+        State::Ready(v) => (t!("Cairrin {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
         // (the Store edition: told here too; its button opens the Store page instead of restarting)
         State::StoreUpdate => (t!("Microsoft Store'da yeni sürüm var.").to_string(), String::new(), None, true),
         _ => return None,
@@ -3577,9 +3501,9 @@ pub fn update_toast(p: &Palette, picker: bool, dismissed: Option<&str>) -> Optio
     let important = crate::installer::is_important(&v);
     let (edge, sign) = if important { (p.danger, L::TriangleAlert) } else { (p.accent, L::RefreshCw) };
     let (title, line) = if important {
-        (t!("Önemli güncelleme: rustyfiles {v}").replace("{v}", &v), t!("Önemli düzeltmeler içeriyor. Şimdi yeniden başlatın.").to_string())
+        (t!("Önemli güncelleme: Cairrin {v}").replace("{v}", &v), t!("Önemli düzeltmeler içeriyor. Şimdi yeniden başlatın.").to_string())
     } else {
-        (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string())
+        (t!("Cairrin {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string())
     };
     Some(
         div()

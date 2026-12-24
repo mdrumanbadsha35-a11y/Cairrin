@@ -1151,7 +1151,7 @@ impl FolderView {
             let items = self.cloud_selection();
             if items.is_empty() { return }
             let what = if items.len() == 1 { format!("“{}”", items[0].0) } else { crate::i18n::items(items.len()) };
-            let mut message = format!("{what} — {}\n\n{}", target.1.address().display(), t!("Silinen öğeler Windows Geri Dönüşüm Kutusu'na taşınmaz. Bu işlem rustyfiles içinde geri alınamaz."));
+            let mut message = format!("{what} — {}\n\n{}", target.1.address().display(), t!("Silinen öğeler Windows Geri Dönüşüm Kutusu'na taşınmaz. Bu işlem Cairrin içinde geri alınamaz."));
             if items.iter().any(|(_, dir)| *dir) {
                 message.push(' ');
                 message.push_str(t!("Seçili klasörlerin tüm içeriği de silinecek."));
@@ -1366,7 +1366,7 @@ impl FolderView {
                 self.expect_new_item_listed(name, open_rename);
             } else {
                 let name = crate::archive_view::unique_name(t!("Yeni metin belgesi"), ".txt", &taken);
-                let tmp = std::env::temp_dir().join(format!("rustyfiles-new-{}", std::process::id()));
+                let tmp = std::env::temp_dir().join(format!("cairrin-new-{}", std::process::id()));
                 let file = tmp.join(&name);
                 if std::fs::create_dir_all(&tmp).and_then(|_| std::fs::write(&file, b"")).is_ok() {
                     crate::archive_view::add_into(cx, archive, std::path::PathBuf::from(inner), vec![file]);

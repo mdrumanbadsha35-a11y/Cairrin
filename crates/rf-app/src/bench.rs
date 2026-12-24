@@ -148,7 +148,7 @@ pub enum Progress {
 /// `%LOCALAPPDATA%/rustyfiles/bench`: local, never the roaming settings folder (a roaming
 /// profile would carry 100 000 test files around).
 pub fn bench_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("rustyfiles").join("bench")
+    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("cairrin").join("bench")
 }
 
 /// rustyfiles kept running in the background between its runs, as it is for everyone who has that setting on (the default of a new
@@ -157,8 +157,8 @@ pub fn bench_dir() -> PathBuf {
 /// Until 1.2.0 the speed test measured rustyfiles only from scratch, so a card put a cold rustyfiles beside an Arke or Files that
 /// was already running (a card shared on 2026-12-10: Arke 300 ms *, rustyfiles 509 ms).
 pub fn rustyfiles_warm_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
-    let cfg = bench_dir().join("rustyfiles-warm");
+    let exe = std::env::current_exe().map(|p| p.with_file_name("cairrin.exe")).unwrap_or_default();
+    let cfg = bench_dir().join("cairrin-warm");
     App {
         kind: AppKind::Rustyfiles,
         exe,
@@ -192,8 +192,8 @@ impl Drop for WarmCopy {
 
 /// rustyfiles itself, started fresh with its own settings folder.
 pub fn rustyfiles_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
-    let cfg = bench_dir().join("rustyfiles-settings");
+    let exe = std::env::current_exe().map(|p| p.with_file_name("cairrin.exe")).unwrap_or_default();
+    let cfg = bench_dir().join("cairrin-settings");
     App {
         kind: AppKind::Rustyfiles,
         exe,
@@ -316,14 +316,14 @@ fn make_open_folder(dir: &Path, t: OpenTest, report: &dyn Fn(f32)) -> anyhow::Re
 }
 
 fn prepare_rustyfiles_settings() -> std::io::Result<()> {
-    let cfg = bench_dir().join("rustyfiles-settings");
+    let cfg = bench_dir().join("cairrin-settings");
     std::fs::create_dir_all(&cfg)?;
     std::fs::write(
         cfg.join("settings.toml"),
         "restore_session = false\nrun_in_background = false\nauto_update = false\nstar_asked = true\nstarts = 1\n",
     )?;
     // the background copy: kept running, and nothing of its own to do between the runs (no index walk, no DirectLook, no tips)
-    let warm = bench_dir().join("rustyfiles-warm");
+    let warm = bench_dir().join("cairrin-warm");
     std::fs::create_dir_all(&warm)?;
     std::fs::write(
         warm.join("settings.toml"),
@@ -883,9 +883,9 @@ mod live_100k {
     fn open_100k() {
         use rf_win::bench::{App, AppKind};
         let fresh = super::rustyfiles_app();
-        let others = std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq rustyfiles.exe", "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("rustyfiles.exe")).unwrap_or(true);
-        assert!(!others, "a rustyfiles is running: the warm runs would go to it");
-        let cfg = super::bench_dir().join("rustyfiles-warm");
+        let others = std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq cairrin.exe", "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("cairrin.exe")).unwrap_or(true);
+        assert!(!others, "a Cairrin is running: the warm runs would go to it");
+        let cfg = super::bench_dir().join("cairrin-warm");
         std::fs::create_dir_all(&cfg).unwrap();
         std::fs::write(cfg.join("settings.toml"), "restore_session = false
 run_in_background = true
@@ -903,7 +903,7 @@ directlook_enabled = false
         };
         let mut apps = vec![fresh, warm];
         apps.extend(rf_win::bench::detect().into_iter().filter(|a| matches!(a.kind, AppKind::Explorer | AppKind::Files)));
-        let names = ["rustyfiles, from scratch", "rustyfiles, already running", "File Explorer", "Files"];
+        let names = ["Cairrin, from scratch", "Cairrin, already running", "File Explorer", "Files"];
         let plan = super::Plan { apps, open: vec![super::OpenTest::Files100k], copy: false, engines: false };
         let r = super::run(&plan, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
         for (name, a) in names.iter().zip(&r.open[0].apps) {
@@ -941,7 +941,7 @@ mod live_arke {
         super::prepare_rustyfiles_settings().unwrap();
         // rustyfiles kept running in the background with settings of its own (its pipe is named after its settings folder, so a
         // start hands the folder to this copy, never to the user's), as `live_100k`
-        let cfg = super::bench_dir().join("rustyfiles-warm");
+        let cfg = super::bench_dir().join("cairrin-warm");
         std::fs::create_dir_all(&cfg).unwrap();
         std::fs::write(cfg.join("settings.toml"), "restore_session = false
 run_in_background = true
@@ -976,7 +976,7 @@ directlook_enabled = false
         };
         let folders = [super::OpenTest::Start, super::OpenTest::Files1k, super::OpenTest::Files10k, super::OpenTest::Files100k, super::OpenTest::Images];
         let end_arke = || end_all(&arke_exe);
-        let names = ["rustyfiles, from scratch", "rustyfiles, already running", "File Explorer", "Arke, from scratch", "Arke, already running"];
+        let names = ["Cairrin, from scratch", "Cairrin, already running", "File Explorer", "Arke, from scratch", "Arke, already running"];
         for t in folders {
             let dir = super::bench_dir().join(t.folder());
             // (Settings › Speed test removes its folders when it is done: they are made again here)
@@ -1039,7 +1039,7 @@ mod live_all {
         super::prepare_rustyfiles_settings().unwrap();
         // rustyfiles kept running in the background with settings of its own (its pipe is named after its settings folder, so a
         // start hands the folder to this copy, never to the user's), as `live_arke`
-        let cfg = super::bench_dir().join("rustyfiles-warm");
+        let cfg = super::bench_dir().join("cairrin-warm");
         std::fs::create_dir_all(&cfg).unwrap();
         std::fs::write(
             cfg.join("settings.toml"),
@@ -1078,7 +1078,7 @@ mod live_all {
         };
 
         // (name, app, ended before each run, only the start)
-        let mut entries: Vec<(&str, App, bool, bool)> = vec![("rustyfiles, from scratch", ours.clone(), false, false), ("rustyfiles, already running", warm.clone(), false, false)];
+        let mut entries: Vec<(&str, App, bool, bool)> = vec![("Cairrin, from scratch", ours.clone(), false, false), ("Cairrin, already running", warm.clone(), false, false)];
         if let Some(a) = get(AppKind::Explorer) {
             entries.push(("File Explorer", a, false, false));
         }

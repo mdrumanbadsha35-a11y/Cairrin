@@ -403,17 +403,6 @@ pub fn show_context_original_icons(menu: Menu, pos: Point<Pixels>, window: &mut 
     show_ex(menu, pos, None, explorer_context, true, None, 0., false, window, cx)
 }
 
-/// Desktop menus match the Dock's glass in Automatic mode, even when their own window has no glass.
-pub fn show_on_glass(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    show_ex(menu, pos, Some(crate::settings::glass_available()), false, false, None, 0., false, window, cx)
-}
-
-/// [`show_on_glass`] without taking the foreground: while Alt is held, the hooked switcher
-/// never activates, so a focused menu would steal the foreground from whatever is behind it.
-pub fn show_on_glass_passive(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    show_ex(menu, pos, Some(crate::settings::glass_available()), false, false, None, 0., true, window, cx)
-}
-
 /// [`show`] at least `width` wide: a menu of long names (Windows Terminal's profiles, "Developer Command Prompt for VS 18") that
 /// the usual width would cut short. Its submenus are as wide.
 pub fn show_wide(menu: Menu, pos: Point<Pixels>, width: f32, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
@@ -647,10 +636,6 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
             cx.background_executor().timer(ORPHAN_LOOK).await;
             let go_on = cx.update(|cx| {
                 let Some(h) = host(cx).filter(|h| h.view == view && h.popup) else { return false };
-                if crate::snip::active(cx) {
-                    was_down = geo::any_button_down();
-                    return true;
-                }
                 let down = geo::any_button_down();
                 let pressed = down && !std::mem::replace(&mut was_down, down);
                 was_down = down;

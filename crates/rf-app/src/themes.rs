@@ -214,10 +214,6 @@ pub fn parse_hex(s: &str) -> Option<Hsla> {
     }
 }
 
-pub fn popup_card(dark: bool) -> Option<Hsla> {
-    CURRENT.read().ok()?.as_ref()?.cards[usize::from(dark)]
-}
-
 /// Puts the theme's colours over a palette (its dark or light set, as the palette is).
 pub fn apply(p: &mut Palette) {
     let Some(t) = current() else { return };

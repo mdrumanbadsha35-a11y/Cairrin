@@ -924,7 +924,7 @@ pub mod dialogs {
     // Starting at sign-in: an XDG autostart entry in ~/.config/autostart ("Desktop Application Autostart Specification"), which
     // GNOME, KDE Plasma, Xfce, Cinnamon, MATE and LXQt read at sign-in. It opens a window: with no tray icon on Linux yet, a start
     // in the background (`--background`, Windows') would leave nothing to see.
-    const AUTOSTART_FILE: &str = "com.rustyfiles.linux.desktop";
+    const AUTOSTART_FILE: &str = "com.cairrin.linux.desktop";
 
     fn autostart_path() -> Option<PathBuf> {
         dirs::config_dir().map(|d| d.join("autostart").join(AUTOSTART_FILE))
@@ -959,7 +959,7 @@ pub mod dialogs {
     fn autostart_entry(exe: &Path) -> anyhow::Result<String> {
         let exec = exec_arg(exe).ok_or_else(|| anyhow::anyhow!("the program's path cannot go in an autostart entry: {}", exe.display()))?;
         Ok(format!(
-            "[Desktop Entry]\nType=Application\nName=rustyfiles\nExec={exec}\nIcon=rustyfiles\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+            "[Desktop Entry]\nType=Application\nName=cairrin\nExec={exec}\nIcon=cairrin\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
         ))
     }
 
@@ -992,7 +992,7 @@ pub mod dialogs {
 
         #[test]
         fn a_path_goes_in_exec_quoted_and_escaped() {
-            assert_eq!(exec_arg(Path::new("/usr/bin/rustyfiles")).unwrap(), "\"/usr/bin/rustyfiles\"");
+            assert_eq!(exec_arg(Path::new("/usr/bin/cairrin")).unwrap(), "\"/usr/bin/cairrin\"");
             assert_eq!(exec_arg(Path::new("/home/u/My Apps/rusty files.AppImage")).unwrap(), "\"/home/u/My Apps/rusty files.AppImage\"");
             // `"`, `$` and `\` take a backslash, which is doubled again; `%` is doubled
             assert_eq!(exec_arg(Path::new("/a\"b$c\\d%e")).unwrap(), "\"/a\\\\\"b\\\\$c\\\\\\\\d%%e\"");
@@ -1001,8 +1001,8 @@ pub mod dialogs {
 
         #[test]
         fn the_entry_says_whether_it_starts_the_app() {
-            let entry = autostart_entry(Path::new("/opt/rustyfiles/rustyfiles")).unwrap();
-            assert!(entry.starts_with("[Desktop Entry]\n") && entry.contains("\nExec=\"/opt/rustyfiles/rustyfiles\"\n"));
+            let entry = autostart_entry(Path::new("/opt/cairrin/cairrin")).unwrap();
+            assert!(entry.starts_with("[Desktop Entry]\n") && entry.contains("\nExec=\"/opt/cairrin/cairrin\"\n"));
             assert!(autostart_is_on(&entry));
             assert!(!autostart_is_on(&entry.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")));
             assert!(!autostart_is_on(&format!("{entry}Hidden=true\n")));
@@ -2932,7 +2932,7 @@ pub mod git {
             CheckoutMode::Stash => {
                 let dirty = !git_text(root, &["status", "--porcelain"], "git status failed")?.trim().is_empty();
                 if dirty {
-                    git_text(root, &["stash", "push", "--include-untracked", "-m", "rustyfiles checkout"], "changes could not be stashed")?;
+                    git_text(root, &["stash", "push", "--include-untracked", "-m", "Cairrin checkout"], "changes could not be stashed")?;
                 }
                 if let Err(e) = switch_to(root, &target, false) {
                     if dirty {
@@ -3709,7 +3709,7 @@ pub mod handover {
         fn drop(&mut self) { let _ = self.answer("ok\n"); }
     }
 
-    pub fn serve(on_message: impl Fn(String, Ack) + Send + Sync + 'static) { serve_with("rustyfiles", &GATE, on_message) }
+    pub fn serve(on_message: impl Fn(String, Ack) + Send + Sync + 'static) { serve_with("cairrin", &GATE, on_message) }
     pub fn serve_with(app: &str, gate: &'static Gate, on_message: impl Fn(String, Ack) + Send + Sync + 'static) {
         // (a program that took no socket in `acquire_in`, such as the dock's search, makes it here)
         let Some(listener) = take_listener(app).or_else(|| listen(app)) else { return };
@@ -3744,12 +3744,12 @@ pub mod handover {
     /// Brings the running window forward: Wayland gives no program that right, Hyprland's own command does.
     fn raise_running() {
         if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
-            let _ = std::process::Command::new("hyprctl").args(["dispatch", "focuswindow", "class:com.rustyfiles.linux"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+            let _ = std::process::Command::new("hyprctl").args(["dispatch", "focuswindow", "class:com.cairrin.linux"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
         }
     }
 
-    pub fn acquire(message: &str) -> Role { acquire_in("rustyfiles", message, &LIMITS) }
-    pub fn send_followup(message: &str) -> bool { send("rustyfiles", message, &LIMITS).unwrap_or(false) }
+    pub fn acquire(message: &str) -> Role { acquire_in("cairrin", message, &LIMITS) }
+    pub fn send_followup(message: &str) -> bool { send("cairrin", message, &LIMITS).unwrap_or(false) }
     pub fn acquire_in(app: &str, message: &str, lim: &Limits) -> Role {
         // A "no" is asked again for a moment: the running one may be between two states (a window closing, one being made). Going on
         // at once made a second rustyfiles with a window of its own, which then lived on in the background (issue 2).
@@ -5472,7 +5472,7 @@ pub mod single_instance {
     pub struct Presence;
 
     pub fn session_id() -> u32 { 0 }
-    pub fn instance_name() -> String { "rustyfiles".into() }
+    pub fn instance_name() -> String { "cairrin".into() }
     pub fn announce(_what: &str) -> Option<Presence> { Some(Presence) }
     pub fn is_announced(_what: &str) -> bool { false }
     pub fn wait_until_gone(_what: &str) -> bool { true }
@@ -5788,7 +5788,7 @@ pub mod toast_post {
 
     pub fn show(_app_id: &str, toast: &Toast<'_>, on_activate: impl Fn(String) + Send + Sync + 'static) -> anyhow::Result<()> {
         let mut cmd = Command::new("notify-send");
-        cmd.args(["--app-name=rustyfiles", "--icon=rustyfiles", "--print-id"]);
+        cmd.args(["--app-name=cairrin", "--icon=cairrin", "--print-id"]);
         // (one that asks stays until answered, as the Windows toast with scenario "reminder" does)
         cmd.arg(if toast.stays { "--expire-time=0" } else { "--expire-time=8000" });
         if let Some(id) = id_of(toast.tag) {

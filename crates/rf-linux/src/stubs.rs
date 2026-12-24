@@ -42,7 +42,7 @@ pub mod bench {
     impl AppKind {
         pub fn name(self) -> &'static str {
             match self {
-                AppKind::Rustyfiles => "rustyfiles",
+                AppKind::Rustyfiles => "cairrin",
                 AppKind::Explorer => "Explorer",
                 AppKind::Files => "Files",
                 AppKind::FilePilot => "File Pilot",
@@ -271,7 +271,7 @@ pub mod ctxmenu {
 pub mod default_fm {
     use std::path::PathBuf;
 
-    pub const APP_NAME: &str = "rustyfiles";
+    pub const APP_NAME: &str = "cairrin";
     pub const CLASSES: &str = "";
 
     #[derive(Debug, Clone)]
@@ -282,7 +282,7 @@ pub mod default_fm {
     }
 
     // The default file manager on Linux is the program of `inode/directory` in mimeapps.list, set with `xdg-mime` (issue 2).
-    pub const DESKTOP_ID: &str = "com.rustyfiles.linux.desktop";
+    pub const DESKTOP_ID: &str = "com.cairrin.linux.desktop";
 
     fn query() -> Option<String> {
         let out = std::process::Command::new("xdg-mime").args(["query", "default", "inode/directory"]).output().ok()?;
@@ -300,7 +300,7 @@ pub mod default_fm {
     /// The desktop entry, written for this user when no package installed one (a build run from its folder).
     pub fn entry_text(exe: &str) -> String {
         format!(
-            "[Desktop Entry]\nType=Application\nName=RustyFiles\nGenericName=File Manager\nExec=\"{exe}\" %U\nIcon=rustyfiles\nTerminal=false\nCategories=System;FileTools;FileManager;Utility;Core;\nMimeType=inode/directory;\nStartupWMClass=com.rustyfiles.linux\n"
+            "[Desktop Entry]\nType=Application\nName=cairrin\nGenericName=File Manager\nExec=\"{exe}\" %U\nIcon=cairrin\nTerminal=false\nCategories=System;FileTools;FileManager;Utility;Core;\nMimeType=inode/directory;\nStartupWMClass=com.cairrin.linux\n"
         )
     }
 
@@ -1466,7 +1466,7 @@ pub mod tray {
     pub fn set_icon_file(_file: Option<&str>) {}
     pub fn set_icon_resource(_id: u16) {}
     pub fn notify(title: &str, body: &str) {
-        let _ = std::process::Command::new("notify-send").args(["--app-name=RustyFiles", title, body]).spawn();
+        let _ = std::process::Command::new("notify-send").args(["--app-name=cairrin", title, body]).spawn();
     }
 }
 
@@ -1558,11 +1558,11 @@ pub mod package {
     #[cfg(test)]
     #[test]
     fn an_appimage_is_started_by_its_own_file() {
-        let exe = Path::new("/tmp/.mount_rustyAbc/usr/bin/rustyfiles");
-        let (image, dir) = (Some(PathBuf::from("/home/u/rustyfiles.AppImage")), Some(PathBuf::from("/tmp/.mount_rustyAbc")));
+        let exe = Path::new("/tmp/.mount_rustyAbc/usr/bin/cairrin");
+        let (image, dir) = (Some(PathBuf::from("/home/u/cairrin.AppImage")), Some(PathBuf::from("/tmp/.mount_rustyAbc")));
         assert_eq!(appimage_of(exe, image.clone(), dir.clone()), image);
         // (a program installed from a package, started from another AppImage: that AppImage is not ours)
-        assert_eq!(appimage_of(Path::new("/usr/bin/rustyfiles"), image.clone(), dir), None);
+        assert_eq!(appimage_of(Path::new("/usr/bin/cairrin"), image.clone(), dir), None);
         assert_eq!(appimage_of(exe, None, None), None);
     }
     pub fn is_packaged() -> bool { false }

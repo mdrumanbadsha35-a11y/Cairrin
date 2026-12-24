@@ -30,12 +30,12 @@ fn main() {
 
         let dc = CreateDCW(w!("WINSPOOL"), w!("Microsoft Print to PDF"), PCWSTR::null(), None);
         assert!(!dc.is_invalid(), "no printer DC");
-        let di = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: w!("rustyfiles print test"), ..Default::default() };
+        let di = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: w!("Cairrin print test"), ..Default::default() };
         let job = StartDocW(dc, &di);
         println!("StartDoc -> {job}");
         if job > 0 {
             StartPage(dc);
-            let text: Vec<u16> = "rustyfiles print test".encode_utf16().collect();
+            let text: Vec<u16> = "Cairrin print test".encode_utf16().collect();
             let _ = TextOutW(dc, 200, 200, &text);
             EndPage(dc);
             println!("EndDoc -> {}", EndDoc(dc));

@@ -36,8 +36,6 @@ use crate::theme::{self, Palette};
 /// The bundled pages, one file per release. A new release's file is listed here (a test fails for a file in the folder that is not).
 const FILES: &[&str] = &[include_str!("../whats_new/1.3.3.toml"), include_str!("../whats_new/1.3.4-beta.3.toml")];
 
-const NOTES_URL: &str = "https://github.com/gelenmedya/rustyfiles/releases/tag/v";
-
 /// A text in both languages.
 #[derive(Debug, Deserialize)]
 pub struct Text {
@@ -284,20 +282,12 @@ fn icon_named(name: &str) -> Option<L> {
 fn action_place(name: &str) -> Option<Place> {
     Some(Place::sub(match name {
         "seasonal" => Sub::GeneralSeasonal,
-        "dock" => Sub::DockGeneral,
-        "desktop" => Sub::Desktop,
         "about" => Sub::About,
         "language" => Sub::GeneralLanguage,
         "shortcuts" => Sub::Shortcuts,
         "addons" => Sub::Addons,
         _ => return None,
     }))
-}
-
-fn open_notes(version: String) {
-    std::thread::spawn(move || {
-        let _ = rf_win::shell::open(std::path::Path::new(&format!("{NOTES_URL}{version}")));
-    });
 }
 
 /// The page of the tab (`scroll`: the tab's scroll handle).
@@ -332,24 +322,6 @@ pub fn render(p: &Palette, cx: &App, scroll: &ScrollHandle) -> AnyElement {
             column = column.child(older_release(p, i, release, turkish));
         }
     }
-    if let Some(newest) = shown.first() {
-        let version = newest.version.clone();
-        column = column.child(
-            h_flex()
-                .id("whats-new-notes")
-                .mt_2()
-                .px_1()
-                .gap_2()
-                .items_center()
-                .cursor_pointer()
-                .text_sm()
-                .text_color(p.accent)
-                .hover(|s| s.opacity(0.8))
-                .on_click(move |_, _, _| open_notes(version.clone()))
-                .child(Icon::new(L::ExternalLink).size(icon::SM).text_color(p.accent))
-                .child(t!("Tüm sürüm notlarını GitHub'da oku")),
-        );
-    }
 
     div()
         .relative()
@@ -383,7 +355,7 @@ fn hero(p: &Palette, release: &Release, turkish: bool) -> AnyElement {
                 .gap_2()
                 .items_center()
                 .child(Icon::new(L::Sparkles).size(icon::MD).text_color(p.accent))
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).text_color(p.accent).child(format!("rustyfiles {}", release.version))),
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).text_color(p.accent).child(format!("Cairrin {}", release.version))),
         )
         .child(div().text_3xl().font_weight(FontWeight::BOLD).whitespace_normal().child(release.title.shown(turkish).to_string()))
         .child(div().text_base().text_color(p.text_secondary).whitespace_normal().child(release.subtitle.shown(turkish).to_string()))
@@ -392,7 +364,7 @@ fn hero(p: &Palette, release: &Release, turkish: bool) -> AnyElement {
 
 /// One highlight: its icon on an accent tile, its words, and the button to its setting where it has one.
 fn card_view(p: &Palette, index: usize, card: &Card, turkish: bool) -> AnyElement {
-    let place = card.action.as_deref().and_then(action_place).filter(|pl| pl.sub.is_none_or(crate::settings_nav::on_this_system));
+    let place = card.action.as_deref().and_then(action_place);
     let icon = icon_named(&card.icon).unwrap_or(L::Sparkles);
     let words = v_flex()
         .flex_1()

@@ -1,5 +1,4 @@
-//! rustyfiles' own look outside the interface: the wordmark (the logo beside the name, as outlines, from
-//! `assets/rustyfiles-wordmark.svg`, made by `tools/make_wordmark.py`) and the brand fonts (Bricolage Grotesque for words,
+//! Cairrin's own look outside the interface: the wordmark (the logo beside the name, from `assets/cairrin-wordmark.svg`) and the brand fonts (Bricolage Grotesque for words,
 //! Doto for the big numbers; `assets/fonts`, SIL OFL 1.1). The speed test card is drawn with them, and the About page shows the
 //! wordmark at its top. The fonts are read only by the card's SVG renderer, never loaded into the interface.
 
@@ -7,11 +6,11 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-/// The wordmark's SVG: ink `#f2f0ec` for "rusty", ember for "files" and the logo's own colours.
-pub const WORDMARK: &str = include_str!("../assets/rustyfiles-wordmark.svg");
+/// The wordmark's SVG: ink `#f2f0ec` for the name and the logo's own colours.
+pub const WORDMARK: &str = include_str!("../assets/cairrin-wordmark.svg");
 
 /// The small app mark SVG (used where a compact rustyfiles badge is needed, e.g. HyperSearch: issue 2295).
-pub const SMALL_LOGO: &str = include_str!("../assets/rustyfiles-small.svg");
+pub const SMALL_LOGO: &str = include_str!("../assets/cairrin-small.svg");
 
 /// The ink the wordmark is made with (for a dark background).
 pub const WORDMARK_INK: &str = "#f2f0ec";
@@ -36,7 +35,7 @@ fn view_box(svg: &str) -> Option<(f32, f32)> {
     (v.len() == 4).then(|| (v[2], v[3]))
 }
 
-/// The wordmark as an `<svg>` element to put inside another SVG, `height` tall with its top left at (`x`, `y`), "rusty" in `ink`.
+/// The wordmark as an `<svg>` element to put inside another SVG, `height` tall with its top left at (`x`, `y`), the name in `ink`.
 pub fn wordmark_nested(x: f32, y: f32, height: f32, ink: &str) -> String {
     let body = WORDMARK.find("<svg").map(|i| &WORDMARK[i..]).unwrap_or(WORDMARK);
     let width = height * wordmark_aspect();
@@ -46,7 +45,12 @@ pub fn wordmark_nested(x: f32, y: f32, height: f32, ink: &str) -> String {
 
 fn render_svg_image(svg: &str, height_px: u32) -> Option<Arc<RenderImage>> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).ok()?;
+    // (the wordmark writes the name as text, in the brand font)
+    let mut opt = usvg::Options::default();
+    for font in FONTS {
+        opt.fontdb_mut().load_font_data(font.to_vec());
+    }
+    let tree = usvg::Tree::from_data(svg.as_bytes(), &opt).ok()?;
     let size = tree.size();
     let scale = height_px.max(1) as f32 / size.height();
     let width = (size.width() * scale).ceil() as u32;
@@ -67,7 +71,7 @@ fn render_svg_image(svg: &str, height_px: u32) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-/// The wordmark drawn `height_px` pixels tall (device pixels), "rusty" in `ink`, ready for GPUI: BGRA, straight alpha.
+/// The wordmark drawn `height_px` pixels tall (device pixels), the name in `ink`, ready for GPUI: BGRA, straight alpha.
 pub fn wordmark_image(height_px: u32, ink: &str) -> Option<Arc<RenderImage>> {
     let svg = WORDMARK.replace(WORDMARK_INK, ink);
     render_svg_image(&svg, height_px)
@@ -99,5 +103,16 @@ mod tests {
         for f in super::FONTS {
             assert!(f.len() > 10_000 && (f.starts_with(b"OTTO") || f.starts_with(&[0, 1, 0, 0])));
         }
+    }
+
+    /// The name is text in a font of ours: when the font is not found, resvg draws nothing and says nothing.
+    #[test]
+    fn the_name_is_drawn_beside_the_logo() {
+        let img = super::wordmark_image(100, "#ffffff").expect("drawn");
+        let width = img.size(0).width.0 as usize;
+        let data = img.as_bytes(0).expect("a frame");
+        // (the logo is as wide as it is high: everything right of it is the name)
+        let inked = data.chunks_exact(4).enumerate().filter(|(i, px)| i % width > 105 && px[3] > 128).count();
+        assert!(inked > 1000, "{inked} pixels of the name");
     }
 }

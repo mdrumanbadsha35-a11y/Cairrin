@@ -19,15 +19,13 @@ pub enum Tip {
     Archives,
     /// Disk usage walked a hard disk whose file table the administrator switch would have read.
     Admin,
-    /// After some days of use: the Dock.
-    Dock,
     /// Running in the background is off (a settings file from before 1.2.0 keeps it off): every window is a start from scratch, and
     /// a folder takes several times as long to open (the user, 2026-12-11: people who have it off must hear that it is faster on).
     Background,
 }
 
 impl Tip {
-    pub const ALL: [Tip; 6] = [Tip::FileManager, Tip::CatchExplorer, Tip::Archives, Tip::Admin, Tip::Dock, Tip::Background];
+    pub const ALL: [Tip; 5] = [Tip::FileManager, Tip::CatchExplorer, Tip::Archives, Tip::Admin, Tip::Background];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -35,7 +33,6 @@ impl Tip {
             Tip::CatchExplorer => "catch-explorer",
             Tip::Archives => "archives",
             Tip::Admin => "admin",
-            Tip::Dock => "dock",
             Tip::Background => "background",
         }
     }
@@ -67,7 +64,6 @@ fn settled(t: Tip, s: &Settings, f: &Facts) -> bool {
             Tip::CatchExplorer => s.catch_explorer_windows,
             Tip::Archives => s.quick_setup_clicked.iter().any(|k| k == "archives"),
             Tip::Admin => f.admin,
-            Tip::Dock => s.dock_enabled,
             Tip::Background => s.run_in_background,
         }
 }
@@ -100,97 +96,6 @@ pub fn due(s: &Settings, f: &Facts) -> Option<Tip> {
     } else {
         after(Tip::FileManager, 2)
     }
-    .or_else(|| if s.starts >= 10 { after(Tip::Dock, 3) } else { None })
-}
-
-/// The strips stop being due as soon as they are answered. Keep the rest of that local day for them too.
-fn same_day(a: i64, b: i64) -> bool {
-    let day = |ms| chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).date_naive());
-    a > 0 && day(a) == day(b)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Invitation {
-    Discord,
-    Review,
-}
-
-#[derive(Clone, Copy)]
-enum InvitationAnswer {
-    Open,
-    Later,
-    Never,
-}
-
-/// One place on Home. An unanswered invitation keeps it for every visit that local day, even after a restart.
-fn invitation_due(s: &Settings, f: &Facts) -> Option<Invitation> {
-    if s.tips_off || f.busy || f.other_strip || same_day(s.strip_answered_ms, f.now_ms) {
-        return None;
-    }
-    let age = f.now_ms.saturating_sub(s.first_start_ms);
-    if s.first_start_ms <= 0 || s.starts < 5 || age < 5 * DAY_MS {
-        return None;
-    }
-    let ready = |shown, answered, next| {
-        shown == 0 || (next > 0 && f.now_ms >= next) || (answered < shown && same_day(shown, f.now_ms))
-    };
-    // A Discord reminder can fall due partway through the review's day, even after the review was answered.
-    if ready(s.discord_shown_ms, s.discord_answered_ms, s.discord_next_ms)
-        && !same_day(s.review_shown_ms.max(s.review_answered_ms), f.now_ms)
-    {
-        return Some(Invitation::Discord);
-    }
-    // If both were waiting, leave a week after the Discord reminder too.
-    let discord = s.discord_shown_ms.max(s.discord_answered_ms);
-    if age >= 14 * DAY_MS && discord > 0 && f.now_ms.saturating_sub(discord) >= 7 * DAY_MS
-        && ready(s.review_shown_ms, s.review_answered_ms, s.review_next_ms)
-    {
-        return Some(Invitation::Review);
-    }
-    None
-}
-
-impl Invitation {
-    fn shown(self, s: &mut Settings, now_ms: i64) {
-        let (shown, next) = match self {
-            Self::Discord => (&mut s.discord_shown_ms, &mut s.discord_next_ms),
-            Self::Review => (&mut s.review_shown_ms, &mut s.review_next_ms),
-        };
-        // Reserve the one reminder now: the app need not be running when an unanswered day ends.
-        *next = if *shown == 0 {
-            let tomorrow = chrono::DateTime::from_timestamp_millis(now_ms)
-                .and_then(|d| d.with_timezone(&chrono::Local).date_naive().succ_opt())
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                .and_then(|d| d.and_local_timezone(chrono::Local).earliest());
-            tomorrow.map_or(now_ms.saturating_add(DAY_MS), |d| d.timestamp_millis()).saturating_add(30 * DAY_MS)
-        } else {
-            0
-        };
-        *shown = now_ms;
-    }
-
-    fn answered(self, s: &mut Settings, answer: InvitationAnswer, now_ms: i64) {
-        let (shown, answered, next) = match self {
-            Self::Discord => (s.discord_shown_ms, &mut s.discord_answered_ms, &mut s.discord_next_ms),
-            Self::Review => (s.review_shown_ms, &mut s.review_answered_ms, &mut s.review_next_ms),
-        };
-        // A clock correction while Home was open must not make an answer look older than the card.
-        *answered = now_ms.max(shown);
-        *next = if matches!(answer, InvitationAnswer::Later) && *next > 0 {
-            answered.saturating_add(30 * DAY_MS)
-        } else {
-            0
-        };
-    }
-
-    fn url(self, packaged: bool) -> &'static str {
-        use crate::settings_view::{DISCORD_URL, SOURCEFORGE_REVIEW_URL, STORE_REVIEW_URL};
-        match self {
-            Self::Discord => DISCORD_URL,
-            Self::Review if packaged => STORE_REVIEW_URL,
-            Self::Review => SOURCEFORGE_REVIEW_URL,
-        }
-    }
 }
 
 /// The speed test page can answer the star strip too, even before the strip is due.
@@ -220,7 +125,6 @@ pub fn answered(t: Tip, s: &mut Settings, now_ms: i64) {
 #[cfg(test)]
 mod tests {
     use super::{DAY_MS, Facts, Tip, answered, due, note_wanted};
-    use super::{Invitation, Invitation::{Discord, Review}, InvitationAnswer, invitation_due};
     use crate::settings::Settings;
 
     const NOW: i64 = 1_800_000_000_000;
@@ -248,152 +152,6 @@ mod tests {
     }
 
     #[test]
-    fn discord_waits_five_days_and_five_starts_with_or_without_quick_setup() {
-        let mut s = used_for(5, 5);
-        assert_eq!(invitation_due(&s, &at(NOW - 1)), None);
-        assert_eq!(invitation_due(&used_for(20, 4), &at(NOW)), None);
-        assert_eq!(invitation_due(&s, &at(NOW)), Some(Discord));
-        s.quick_setup_closed = false;
-        assert_eq!(invitation_due(&s, &at(NOW)), Some(Discord));
-        s.first_start_ms = 0;
-        assert_eq!(invitation_due(&s, &at(NOW)), None);
-    }
-
-    #[test]
-    fn discord_waits_out_a_copy_and_the_day_of_a_star_or_coffee_strip() {
-        use chrono::TimeZone;
-        let noon = chrono::Local.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap().timestamp_millis();
-        let mut s = Settings { first_start_ms: noon - 20 * DAY_MS, starts: 50, ..Default::default() };
-        assert_eq!(invitation_due(&s, &Facts { busy: true, ..at(noon) }), None);
-        assert_eq!(invitation_due(&s, &Facts { other_strip: true, ..at(noon) }), None);
-        s.strip_answered_ms = noon;
-        assert_eq!(invitation_due(&s, &at(noon + DAY_MS / 3)), None);
-        assert_eq!(invitation_due(&s, &at(noon + DAY_MS)), Some(Discord));
-        s.tips_off = true;
-        assert_eq!(invitation_due(&s, &at(noon + DAY_MS)), None);
-    }
-
-    #[test]
-    fn review_waits_two_weeks_and_a_week_from_discords_answer_or_showing() {
-        let mut s = used_for(14, 5);
-        assert_eq!(invitation_due(&s, &at(NOW)), Some(Discord), "the first Home visit");
-        let shown = NOW - 7 * DAY_MS;
-        Discord.shown(&mut s, shown);
-        assert_eq!(invitation_due(&s, &at(NOW - 1)), None);
-        assert_eq!(invitation_due(&s, &at(NOW)), Some(Review), "Discord went unanswered");
-        s.first_start_ms += 1;
-        assert_eq!(invitation_due(&s, &at(NOW)), None, "not quite two weeks");
-        s.first_start_ms -= 1;
-        Discord.answered(&mut s, InvitationAnswer::Never, shown + 100);
-        assert_eq!(invitation_due(&s, &at(NOW + 99)), None);
-        assert_eq!(invitation_due(&s, &at(NOW + 100)), Some(Review));
-    }
-
-    #[test]
-    fn review_waits_out_a_copy_and_the_day_of_a_star_or_coffee_strip() {
-        let mut s = used_for(20, 50);
-        Discord.shown(&mut s, NOW - 10 * DAY_MS);
-        assert_eq!(invitation_due(&s, &Facts { busy: true, ..at(NOW) }), None);
-        assert_eq!(invitation_due(&s, &Facts { other_strip: true, ..at(NOW) }), None);
-        s.strip_answered_ms = NOW;
-        assert_eq!(invitation_due(&s, &at(NOW)), None);
-        assert_eq!(invitation_due(&s, &at(NOW + 2 * DAY_MS)), Some(Review));
-        s.quick_setup_closed = false;
-        assert_eq!(invitation_due(&s, &at(NOW + 2 * DAY_MS)), Some(Review));
-        s.tips_off = true;
-        assert_eq!(invitation_due(&s, &at(NOW + 2 * DAY_MS)), None);
-    }
-
-    #[test]
-    fn the_first_invitation_on_home_keeps_the_day_even_after_an_answer() {
-        use chrono::TimeZone;
-        let noon = chrono::Local.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap().timestamp_millis();
-        let mut s = Settings { first_start_ms: noon - 40 * DAY_MS, starts: 5, ..Default::default() };
-        Discord.shown(&mut s, noon - 30 * DAY_MS);
-        Discord.answered(&mut s, InvitationAnswer::Later, noon - 30 * DAY_MS);
-        assert_eq!(invitation_due(&s, &at(noon - 1)), Some(Review));
-        let mut morning = s.clone();
-        Review.shown(&mut morning, noon - 1);
-        assert_eq!(invitation_due(&morning, &at(noon)), Some(Review), "Discord became due at noon");
-        Review.answered(&mut morning, InvitationAnswer::Open, noon);
-        assert_eq!(invitation_due(&morning, &at(noon + 1)), None);
-        assert_eq!(invitation_due(&morning, &at(noon + DAY_MS)), Some(Discord));
-
-        assert_eq!(invitation_due(&s, &at(noon)), Some(Discord), "both were waiting");
-        Discord.shown(&mut s, noon);
-        Discord.answered(&mut s, InvitationAnswer::Later, noon);
-        assert_eq!(invitation_due(&s, &at(noon + 1)), None);
-        assert_eq!(invitation_due(&s, &at(noon + 7 * DAY_MS)), Some(Review));
-    }
-
-    fn ready_for(card: Invitation, now: i64) -> Settings {
-        let mut s = Settings { first_start_ms: now - 20 * DAY_MS, starts: 5, ..Default::default() };
-        if card == Review {
-            Discord.shown(&mut s, now - 10 * DAY_MS);
-            Discord.answered(&mut s, InvitationAnswer::Never, now - 10 * DAY_MS);
-        }
-        assert_eq!(invitation_due(&s, &at(now)), Some(card));
-        s
-    }
-
-    #[test]
-    fn opening_or_declining_either_invitation_ends_it() {
-        for card in [Discord, Review] {
-            for answer in [InvitationAnswer::Open, InvitationAnswer::Never] {
-                let mut s = ready_for(card, NOW);
-                card.shown(&mut s, NOW);
-                assert_eq!(invitation_due(&s, &at(NOW + 1)), Some(card), "a redraw");
-                card.answered(&mut s, answer, NOW + 1);
-                assert_eq!(invitation_due(&s, &at(NOW + 1)), None);
-                assert_ne!(invitation_due(&s, &at(NOW + 60 * DAY_MS)), Some(card));
-            }
-        }
-    }
-
-    #[test]
-    fn later_allows_one_more_showing_a_month_after_the_answer() {
-        for card in [Discord, Review] {
-            let mut s = ready_for(card, NOW);
-            card.shown(&mut s, NOW);
-            card.answered(&mut s, InvitationAnswer::Later, NOW + 100);
-            let again = NOW + 100 + 30 * DAY_MS;
-            assert_ne!(invitation_due(&s, &at(again - 1)), Some(card));
-            assert_eq!(invitation_due(&s, &at(again)), Some(card));
-            card.shown(&mut s, again);
-            assert_eq!(invitation_due(&s, &at(again)), Some(card));
-            assert_ne!(invitation_due(&s, &at(again + 31 * DAY_MS)), Some(card), "the reminder was seen");
-            card.answered(&mut s, InvitationAnswer::Later, again + 1);
-            assert_ne!(invitation_due(&s, &at(again + 31 * DAY_MS)), Some(card));
-        }
-    }
-
-    #[test]
-    fn ignoring_an_invitation_gets_one_more_day_after_a_month() {
-        use chrono::TimeZone;
-        let midnight = chrono::Local.with_ymd_and_hms(2026, 12, 16, 0, 0, 0).unwrap().timestamp_millis();
-        for card in [Discord, Review] {
-            let mut s = ready_for(card, midnight - DAY_MS / 2);
-            card.shown(&mut s, midnight - DAY_MS / 2);
-            assert_eq!(invitation_due(&s, &at(midnight - 1)), Some(card), "back on Home that evening");
-            assert_eq!(invitation_due(&s, &at(midnight)), None);
-            let again = midnight + 30 * DAY_MS;
-            assert_ne!(invitation_due(&s, &at(again - 1)), Some(card));
-            assert_eq!(invitation_due(&s, &at(again)), Some(card));
-            card.shown(&mut s, again);
-            assert_eq!(invitation_due(&s, &at(again + 1)), Some(card));
-            assert_ne!(invitation_due(&s, &at(again + 60 * DAY_MS)), Some(card), "no third day");
-        }
-    }
-
-    #[test]
-    fn only_the_review_link_changes_in_the_store_edition() {
-        assert_eq!(Review.url(false), "https://sourceforge.net/projects/rustyfiles/reviews/");
-        assert_eq!(Review.url(true), "ms-windows-store://review/?ProductId=9N240DPGLG00");
-        assert_eq!(Discord.url(false), crate::settings_view::DISCORD_URL);
-        assert_eq!(Discord.url(true), Discord.url(false));
-    }
-
-    #[test]
     fn nothing_on_the_first_days_and_the_file_manager_first() {
         assert_eq!(due(&used_for(0, 3), &at(NOW)), None, "a new install has Quick setup, no tip");
         assert_eq!(due(&used_for(2, 5), &at(NOW)), Some(Tip::FileManager));
@@ -401,8 +159,6 @@ mod tests {
         assert_eq!(due(&used_for(2, 5), &f), Some(Tip::CatchExplorer), "folders open here: the Explorer windows next");
         let mut s = used_for(3, 12);
         s.catch_explorer_windows = true;
-        assert_eq!(due(&s, &f), Some(Tip::Dock));
-        s.dock_enabled = true;
         assert_eq!(due(&s, &f), None, "everything is on");
     }
 
@@ -411,8 +167,10 @@ mod tests {
         let mut s = used_for(5, 20);
         assert_eq!(due(&s, &at(NOW)), Some(Tip::FileManager));
         answered(Tip::FileManager, &mut s, NOW);
-        assert_eq!(due(&s, &at(NOW + DAY_MS / 2)), None, "one a day");
-        assert_eq!(due(&s, &at(NOW + DAY_MS)), Some(Tip::Dock), "the file manager is not offered again");
+        let taken = |now| Facts { file_manager: true, ..at(now) };
+        assert_eq!(due(&s, &taken(NOW + DAY_MS / 2)), None, "one a day");
+        assert_eq!(due(&s, &taken(NOW + DAY_MS)), Some(Tip::CatchExplorer));
+        assert_eq!(due(&s, &at(NOW + DAY_MS)), None, "the file manager is not offered again");
     }
 
     #[test]
@@ -459,7 +217,6 @@ use crate::theme::{self, Palette};
 enum Item {
     FileManager,
     CatchExplorer,
-    Dock,
     Glass,
     Archives,
     Dialogs,
@@ -468,10 +225,9 @@ enum Item {
     Admin,
 }
 
-const ITEMS: [Item; 9] = [
+const ITEMS: [Item; 8] = [
     Item::FileManager,
     Item::CatchExplorer,
-    Item::Dock,
     Item::Glass,
     Item::Archives,
     Item::Dialogs,
@@ -531,22 +287,21 @@ impl Item {
         match self {
             Item::FileManager => (
                 L::AppWindow,
-                t!("Klasörler rustyfiles'ta açılsın"),
+                t!("Klasörler Cairrin'de açılsın"),
                 t!("Win+E, masaüstündeki klasörler ve diğer programların \"Klasörde göster\" komutu"),
             ),
             Item::CatchExplorer => (
                 L::ExternalLink,
                 t!("Explorer pencerelerini yakala"),
-                t!("Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır"),
+                t!("Explorer'da açılan bir klasör, onu kim açmış olursa olsun Cairrin'de açılır"),
             ),
-            Item::Dock => (L::PanelBottom, t!("Dock"), t!("Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır")),
             Item::Glass => (L::Sparkles, "HyperGlass", t!("Pencerelerin arkası cam gibi buzlu görünür")),
             Item::Archives => (
                 L::FileArchive,
-                t!("Arşivler rustyfiles'ta açılsın"),
-                t!("Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında rustyfiles'ı seçin"),
+                t!("Arşivler Cairrin'de açılsın"),
+                t!("Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında Cairrin'i seçin"),
             ),
-            Item::Dialogs => (L::FolderOpen, t!("Aç / Kaydet pencereleri"), t!("Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır")),
+            Item::Dialogs => (L::FolderOpen, t!("Aç / Kaydet pencereleri"), t!("Diğer programların dosya açma ve kaydetme pencereleri Cairrin ile açılır")),
             Item::Background => (L::Zap, t!("Arka planda çalış"), t!("Pencere kapanınca da hazır bekler; klasörler birkaç kat hızlı açılır")),
             Item::StartWithWindows => (L::Power, t!("Windows ile başlat"), t!("Oturum açılınca arka planda başlar")),
             Item::Admin => (
@@ -575,7 +330,6 @@ impl Item {
         match self {
             Item::FileManager => n.file_manager,
             Item::CatchExplorer => s.catch_explorer_windows,
-            Item::Dock => s.dock_enabled,
             Item::Glass => s.backdrop == BackdropPref::Glass,
             Item::Archives => s.quick_setup_clicked.iter().any(|k| k == "archives"),
             Item::Dialogs => n.dialogs,
@@ -620,7 +374,6 @@ fn turn(item: Item, on: bool, cx: &mut App) {
             crate::DEFAULT_FM.store(rf_win::default_fm::is_enabled(classes), Relaxed);
         }),
         Item::CatchExplorer => settings::update(cx, |s| s.catch_explorer_windows = on),
-        Item::Dock => settings::update(cx, |s| s.dock_enabled = on),
         Item::Glass => settings::update(cx, |s| {
             s.backdrop = if on {
                 BackdropPref::Glass
@@ -695,78 +448,6 @@ fn home_card(p: &Palette) -> Div {
         .border_color(p.border)
 }
 
-/// Home has this spot even after Quick setup was closed.
-pub(crate) fn invitation(p: &Palette, now_ms: i64, cx: &mut App) -> Option<AnyElement> {
-    use crate::settings_view::button;
-    let s = cx.global::<Settings>();
-    let facts = Facts {
-        now_ms,
-        busy: cx.global::<crate::status_center::OpsGlobal>().0.read(cx).running() > 0,
-        other_strip: crate::installer::star_due(s) || crate::installer::donate_due(s),
-        ..Default::default()
-    };
-    let card = invitation_due(s, &facts)?;
-    let packaged = rf_win::package::is_packaged();
-    let (shown, icon, title, line, action) = match card {
-        Invitation::Discord => (
-            s.discord_shown_ms,
-            L::Users,
-            t!("rustyfiles Discord sunucusu"),
-            t!("Sorularını sor, fikirlerini paylaş ve yeni özellikleri ilk deneyenlerden ol."),
-            t!("Discord'a katıl"),
-        ),
-        Invitation::Review => (
-            s.review_shown_ms,
-            L::Star,
-            if packaged { t!("rustyfiles'ı Microsoft Store'da değerlendir") } else { t!("rustyfiles'ı SourceForge'da değerlendir") },
-            t!("Deneyimini paylaşarak başkalarının da rustyfiles'ı keşfetmesine yardımcı olabilirsin."),
-            t!("Değerlendir"),
-        ),
-    };
-    if !same_day(shown, now_ms) {
-        // Remember the day before another pane draws it, without reapplying settings on a render.
-        cx.update_global::<Settings, _>(|s, _| card.shown(s, now_ms));
-        let snapshot = cx.global::<Settings>().clone();
-        std::thread::spawn(move || snapshot.save());
-    }
-    let answer = move |choice: InvitationAnswer, cx: &mut App| {
-        let now = chrono::Utc::now().timestamp_millis();
-        settings::update(cx, |s| card.answered(s, choice, now));
-        if matches!(choice, InvitationAnswer::Open) {
-            crate::settings_view::open_url(card.url(packaged));
-        }
-    };
-    Some(home_card(p)
-        .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(Icon::new(icon).size(px(16.)).text_color(p.accent))
-                .child(div().flex_1().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title))
-                .child(
-                    div()
-                        .id(("invitation-close", card as usize))
-                        .p_1()
-                        .rounded(theme::RADIUS_SM)
-                        .cursor_pointer()
-                        .hover(|st| st.bg(p.hover))
-                        .tooltip(|_, cx| rf_ui::tooltip::label(t!("Sonra"), cx))
-                        .child(Icon::new(L::X).size(px(14.)).text_color(p.text_secondary))
-                        .on_click(move |_, _, cx| answer(InvitationAnswer::Later, cx)),
-                ),
-        )
-        .child(div().text_xs().text_color(p.text_secondary).child(line))
-        .child(
-            h_flex()
-                .gap_2()
-                .flex_wrap()
-                .child(button(("invitation-open", card as usize), p, action, move |_, cx| answer(InvitationAnswer::Open, cx)))
-                .child(button(("invitation-later", card as usize), p, t!("Sonra"), move |_, cx| answer(InvitationAnswer::Later, cx)))
-                .child(button(("invitation-never", card as usize), p, t!("Bir daha gösterme"), move |_, cx| answer(InvitationAnswer::Never, cx))),
-        )
-        .into_any_element())
-}
-
 /// Quick setup, at the top of Home: what makes the most of rustyfiles, each a click away; closed with its ✕.
 pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
     let s = cx.global::<Settings>();
@@ -825,7 +506,7 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
                 ),
         )
         .child(div().text_xs().text_color(p.text_secondary).child(t!(
-            "rustyfiles'tan en iyi şekilde yararlanmak için önerilenler. Hiçbiri siz açmadan açılmaz; hepsi Ayarlar'dan geri alınır."
+            "Cairrin'den en iyi şekilde yararlanmak için önerilenler. Hiçbiri siz açmadan açılmaz; hepsi Ayarlar'dan geri alınır."
         )))
         .child(grid)
         .into_any_element()
@@ -834,15 +515,15 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
 impl Tip {
     fn texts(self) -> (L, &'static str, &'static str) {
         match self {
-            Tip::FileManager => (L::AppWindow, t!("Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. rustyfiles'ta açılsınlar mı?"), t!("Aç")),
+            Tip::FileManager => (L::AppWindow, t!("Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. Cairrin'de açılsınlar mı?"), t!("Aç")),
             Tip::CatchExplorer => (
                 L::ExternalLink,
-                t!("Bazı programlar Explorer'ı kendileri açıyor. O pencereler de rustyfiles'ta açılsın mı?"),
+                t!("Bazı programlar Explorer'ı kendileri açıyor. O pencereler de Cairrin'de açılsın mı?"),
                 t!("Aç"),
             ),
             Tip::Archives => (
                 L::FileArchive,
-                t!("Arşivler çift tıklayınca da rustyfiles'ta açılabilir: Windows'un sayfasında rustyfiles'ı seçin."),
+                t!("Arşivler çift tıklayınca da Cairrin'de açılabilir: Windows'un sayfasında Cairrin'i seçin."),
                 t!("Seç"),
             ),
             Tip::Admin => (
@@ -850,10 +531,9 @@ impl Tip {
                 t!("Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar."),
                 t!("Aç"),
             ),
-            Tip::Dock => (L::PanelBottom, t!("rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır."), t!("Dene")),
             Tip::Background => (
                 L::Zap,
-                t!("Arka planda çalışma kapalı, bu yüzden rustyfiles her pencerede sıfırdan başlıyor. Açarsanız klasörler birkaç kat hızlı açılır."),
+                t!("Arka planda çalışma kapalı, bu yüzden Cairrin her pencerede sıfırdan başlıyor. Açarsanız klasörler birkaç kat hızlı açılır."),
                 t!("Aç"),
             ),
         }
@@ -865,7 +545,6 @@ impl Tip {
             Tip::CatchExplorer => turn(Item::CatchExplorer, true, cx),
             Tip::Archives => turn(Item::Archives, true, cx),
             Tip::Admin => turn(Item::Admin, true, cx),
-            Tip::Dock => turn(Item::Dock, true, cx),
             Tip::Background => turn(Item::Background, true, cx),
         }
     }
@@ -893,7 +572,7 @@ pub fn strip(p: &Palette, busy: bool, cx: &mut App) -> Option<AnyElement> {
         file_manager: crate::DEFAULT_FM.load(Relaxed),
         admin: crate::admin_helper::ON.load(Relaxed),
         busy,
-        other_strip: crate::installer::star_due(s) || crate::installer::donate_due(s),
+        other_strip: crate::installer::REPO.is_some() && crate::installer::star_due(s),
     };
     let tip = due(s, &facts)?;
     let (icon, text, yes) = tip.texts();

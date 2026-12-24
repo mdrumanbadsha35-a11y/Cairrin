@@ -169,7 +169,7 @@ pub fn mount_with_password(uri: &str, password: &str, limit: Duration) -> anyhow
             Question::User | Question::Domain => String::new(),
             Question::Password if passwords == 0 => password.to_string(),
             Question::Password => return Err(stop(&mut child, WRONG_LOGIN)),
-            Question::Other(line) => return Err(stop(&mut child, &format!("gio asked what rustyfiles cannot answer yet: {line}"))),
+            Question::Other(line) => return Err(stop(&mut child, &format!("gio asked what Cairrin cannot answer yet: {line}"))),
         };
         passwords += usize::from(q == Question::Password);
         printed.clear();
@@ -344,11 +344,11 @@ mod tests {
     fn network_addresses_are_told_apart() {
         assert!(is_uri("smb://nas/docs"));
         assert!(is_uri(" SMB://Nas/Docs "));
-        assert!(!is_uri("sftp://me@box/home"), "SFTP is rustyfiles' own");
+        assert!(!is_uri("sftp://me@box/home"), "SFTP is Cairrin' own");
         assert!(!is_uri("smb://"), "a scheme alone is no place");
         assert!(!is_uri("/home/me"));
         assert!(!is_uri("https://example.com"));
-        assert!(!is_uri("ftp://host/"), "FTP is rustyfiles' own");
+        assert!(!is_uri("ftp://host/"), "FTP is Cairrin' own");
     }
 
     #[test]

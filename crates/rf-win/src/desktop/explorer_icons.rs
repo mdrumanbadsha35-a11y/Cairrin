@@ -27,7 +27,7 @@ use windows::core::{PCWSTR, w};
 /// The record file's name, in the settings folder.
 pub const RECORD_FILE: &str = "explorer-icons-hidden.txt";
 
-const HEADER: &str = "rustyfiles explorer-icons 1";
+const HEADER: &str = "Cairrin explorer-icons 1";
 
 /// The Explorer window this process hid (0: none) and the Explorer process it belongs to.
 static HIDDEN: AtomicIsize = AtomicIsize::new(0);
@@ -253,7 +253,7 @@ mod tests {
     fn a_record_reads_back_as_written_and_anything_else_is_refused() {
         let rec = Record { hider_pid: 4242, hider_created: 133_900_000_000_000_000, view: 0x0002_01a4, explorer_pid: 7 };
         assert_eq!(Record::parse(&rec.to_text()), Some(rec));
-        for bad in ["", "rustyfiles explorer-icons 1\n", "rustyfiles explorer-icons 2\n1 2 3 4\n", "x\n1 2 3 4\n", "rustyfiles explorer-icons 1\n1 2 3\n", "rustyfiles explorer-icons 1\n1 2 3 4 5\n", "rustyfiles explorer-icons 1\n1 2 0 4\n", "rustyfiles explorer-icons 1\n1 2 3 0\n", "rustyfiles explorer-icons 1\n-1 2 3 4\n"] {
+        for bad in ["", "Cairrin explorer-icons 1\n", "Cairrin explorer-icons 2\n1 2 3 4\n", "x\n1 2 3 4\n", "Cairrin explorer-icons 1\n1 2 3\n", "Cairrin explorer-icons 1\n1 2 3 4 5\n", "Cairrin explorer-icons 1\n1 2 0 4\n", "Cairrin explorer-icons 1\n1 2 3 0\n", "Cairrin explorer-icons 1\n-1 2 3 4\n"] {
             assert_eq!(Record::parse(bad), None, "{bad:?}");
         }
     }

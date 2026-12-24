@@ -51,7 +51,7 @@ fn open_settings() {
             return;
         }
         if let Ok(me) = std::env::current_exe() {
-            let _ = std::process::Command::new(me.with_file_name("rustyfiles.exe")).arg("--settings=directlook").spawn();
+            let _ = std::process::Command::new(me.with_file_name("cairrin.exe")).arg("--settings=directlook").spawn();
         }
     });
 }
@@ -173,7 +173,7 @@ fn handle(msg: Msg, cx: &mut App) {
         // (with a preview on screen it stays: closing that preview finds rustyfiles gone and leaves then, issue 440)
         Msg::ParentGone => {
             if !cx.global::<LookSettings>().stays_alone() && !LookManager::is_visible(cx) {
-                log::info!("look: the rustyfiles that started DirectLook has ended, and nothing else needs it: leaving");
+                log::info!("look: the Cairrin that started DirectLook has ended, and nothing else needs it: leaving");
                 handle(Msg::Quit, cx);
             }
         }
@@ -243,7 +243,7 @@ pub fn main() {
 
     // (DirectLook opens on the card: the fast start is for the file manager's own window only, see `fast_start::before_app`)
     crate::fast_start::before_app(false);
-    gpui_platform_windows::hybrid::set_mode(crate::settings::start_renderer_mode(false));
+    gpui_platform_windows::hybrid::set_mode(crate::settings::start_renderer_mode());
     crate::run_ui(rf_ui::Interface::Viewer, move |cx| {
         // rustyfiles'ın ayarları: yalnız dil, tema, tarih biçimi için okunur, asla yazılmaz
         cx.set_global(crate::settings::Settings::load());
@@ -354,8 +354,8 @@ mod tests {
     #[test]
     fn one_icon_in_the_notification_area_and_never_none() {
         use super::tray_wanted;
-        assert!(tray_wanted(true, false), "rustyfiles has no icon (it quit, or background mode is off): ours is there");
-        assert!(!tray_wanted(true, true), "rustyfiles' icon is there: not two");
+        assert!(tray_wanted(true, false), "Cairrin has no icon (it quit, or background mode is off): ours is there");
+        assert!(!tray_wanted(true, true), "Cairrin' icon is there: not two");
         assert!(!tray_wanted(false, false) && !tray_wanted(false, true), "turned off in DirectLook's settings");
     }
 

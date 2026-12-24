@@ -803,7 +803,7 @@ fn ensure_host_window(kind: HostKind) -> Option<HWND> {
         }
         unsafe {
             let inst = GetModuleHandleW(None).ok()?;
-            let class = w!("rustyfiles-preview-host");
+            let class = w!("cairrin-preview-host");
             // CS_DBLCLKS: the picture's double click arrives as one (see WM_LBUTTONDBLCLK)
             let wc = WNDCLASSW {
                 style: windows::Win32::UI::WindowsAndMessaging::CS_DBLCLKS,
@@ -896,7 +896,7 @@ fn watch_shown(epoch: u64, host: HWND, handler: usize, path: &Path) {
             if GEN.load(Ordering::SeqCst) != epoch {
                 return;
             }
-            log::warn!("preview: the handler for {kind} files stopped answering; its preview is put away and {kind} files are not previewed again until rustyfiles restarts");
+            log::warn!("preview: the handler for {kind} files stopped answering; its preview is put away and {kind} files are not previewed again until Cairrin restarts");
             HUNG_TYPES.lock().unwrap_or_else(|e| e.into_inner()).push(kind.clone());
             ABANDONED.store(handler, Ordering::SeqCst);
             GEN.fetch_add(1, Ordering::SeqCst);
@@ -1460,7 +1460,7 @@ mod mf_tests {
         // Create a real owner window on this thread (simulating the UI thread)
         let owner_hwnd = unsafe {
             let inst = GetModuleHandleW(None).unwrap();
-            let class = w!("rustyfiles-preview-test-owner");
+            let class = w!("cairrin-preview-test-owner");
             let wc = WNDCLASSW { lpfnWndProc: Some(test_wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
             RegisterClassW(&wc);
             CreateWindowExW(WINDOW_EX_STYLE(0), class, w!(""), WS_OVERLAPPEDWINDOW, 40, 40, 400, 300, None, None, Some(inst.into()), None).unwrap()
@@ -1574,7 +1574,7 @@ mod mf_tests {
         }
         let owner_hwnd = unsafe {
             let inst = GetModuleHandleW(None).unwrap();
-            let class = w!("rustyfiles-preview-minimize-test-owner");
+            let class = w!("cairrin-preview-minimize-test-owner");
             let wc = WNDCLASSW { lpfnWndProc: Some(owner_wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
             RegisterClassW(&wc);
             CreateWindowExW(

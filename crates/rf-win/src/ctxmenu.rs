@@ -1921,7 +1921,7 @@ mod background_cascading_menus {
     fn subcommands_nested_shell_populates_and_invokes() {
         let pid = std::process::id();
         let n = UNIQUE.fetch_add(1, Ordering::Relaxed);
-        let verb = format!("RustyFilesTest837Build{pid}_{n}");
+        let verb = format!("cairrinTest837Build{pid}_{n}");
         let label = format!("WinTerminalTest837Build{pid}_{n}");
         let base = format!(r"Software\Classes\Directory\Background\shell\{verb}");
         let _reg = RegTreeGuard(base.clone());
@@ -2009,7 +2009,7 @@ mod background_cascading_menus {
 
         let pid = std::process::id();
         let n = UNIQUE.fetch_add(1, Ordering::Relaxed);
-        let nested_verb = format!("RustyFilesTest837Classic{pid}_{n}");
+        let nested_verb = format!("cairrinTest837Classic{pid}_{n}");
         let nested_label = format!("WinTerminalTest837Classic{pid}_{n}");
         let nested_base = format!(r"Software\Classes\Directory\Background\shell\{nested_verb}");
         let _reg_nested = RegTreeGuard(nested_base.clone());
@@ -2021,10 +2021,10 @@ mod background_cascading_menus {
         sk.set_string("MUIVerb", "Classic Child One").unwrap();
         windows_registry::CURRENT_USER.create(&format!(r"{nested_base}\shell\01_one\command")).unwrap().set_string("", "cmd.exe /d /c exit 0").unwrap();
 
-        let ext_verb = format!("RustyFilesTest837Ext{pid}_{n}");
+        let ext_verb = format!("cairrinTest837Ext{pid}_{n}");
         let ext_label = format!("WinTerminalTest837Ext{pid}_{n}");
         let ext_base = format!(r"Software\Classes\Directory\Background\shell\{ext_verb}");
-        let ext_target = format!("RustyFilesTest837SubTarget{pid}_{n}");
+        let ext_target = format!("cairrinTest837SubTarget{pid}_{n}");
         let ext_target_path = format!(r"Software\Classes\{ext_target}");
         let _reg_ext = RegTreeGuard(ext_base.clone());
         let _reg_target = RegTreeGuard(ext_target_path.clone());
@@ -2145,8 +2145,8 @@ mod background_cascading_menus {
     fn a_folder_items_shell_verb_gets_the_selected_folder() {
         let pid = std::process::id();
         let n = UNIQUE.fetch_add(1, Ordering::Relaxed);
-        let verb = format!("RustyFilesTest4387{pid}_{n}");
-        let label = format!("RustyFiles 4387 test {pid}_{n}");
+        let verb = format!("cairrinTest4387{pid}_{n}");
+        let label = format!("Cairrin 4387 test {pid}_{n}");
         let base = format!(r"Software\Classes\Directory\shell\{verb}");
         let _reg = RegTreeGuard(base.clone());
 

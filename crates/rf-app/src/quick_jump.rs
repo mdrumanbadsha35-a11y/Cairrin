@@ -706,13 +706,13 @@ mod tests {
     #[test]
     fn multi_word_query_matches_across_parent_path_and_name() {
         let indexed = vec![
-            file(r"C:\AI\rustyfiles\crates\rf-app\src\picker.rs"),
+            file(r"C:\AI\cairrin\crates\rf-app\src\picker.rs"),
             file(r"C:\Other\picker.rs"),
-            dir(r"C:\AI\rustyfiles\outputs", Origin::Indexed),
+            dir(r"C:\AI\cairrin\outputs", Origin::Indexed),
         ];
-        let (_, rows) = merge_rows(JumpMode::PickerOpen, None, "rusty picker", &[], &indexed);
+        let (_, rows) = merge_rows(JumpMode::PickerOpen, None, "cairr picker", &[], &indexed);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].path, PathBuf::from(r"C:\AI\rustyfiles\crates\rf-app\src\picker.rs"));
+        assert_eq!(rows[0].path, PathBuf::from(r"C:\AI\cairrin\crates\rf-app\src\picker.rs"));
     }
 
     #[test]
@@ -734,7 +734,7 @@ mod tests {
     fn index_token_picks_longest_word_and_prefers_leaf_on_tie() {
         assert_eq!(index_search_token("ai picker").as_deref(), Some("picker"));
         assert_eq!(index_search_token("work docs").as_deref(), Some("docs"));
-        assert_eq!(index_search_token("  rustyfiles  ").as_deref(), Some("rustyfiles"));
+        assert_eq!(index_search_token("  Cairrin  ").as_deref(), Some("Cairrin"));
         assert_eq!(index_search_token("   "), None);
     }
 
@@ -757,11 +757,11 @@ mod tests {
     #[test]
     fn exact_name_and_shallower_path_rank_first() {
         let indexed = vec![
-            file(r"C:\AI\rustyfiles\target\debug\rustyfiles_dialog.dll"),
-            dir(r"C:\AI\rustyfiles", Origin::Indexed),
+            file(r"C:\AI\cairrin\target\debug\rustyfiles_dialog.dll"),
+            dir(r"C:\AI\cairrin", Origin::Indexed),
         ];
-        let (_, rows) = merge_rows(JumpMode::PickerOpen, None, "rustyfiles", &[], &indexed);
-        assert_eq!(rows[0].path, PathBuf::from(r"C:\AI\rustyfiles"));
+        let (_, rows) = merge_rows(JumpMode::PickerOpen, None, "cairrin", &[], &indexed);
+        assert_eq!(rows[0].path, PathBuf::from(r"C:\AI\cairrin"));
     }
 
     #[test]

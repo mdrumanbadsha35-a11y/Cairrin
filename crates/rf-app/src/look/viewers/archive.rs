@@ -46,7 +46,7 @@ impl Viewer for ArchiveViewer {
         // DirectLook ayrı süreç: çıkarma rustyfiles'ın işlem merkezinde yapılır, arşiv oraya gönderilir.
         let path = self.path.clone();
         vec![MoreItem {
-            label: t!("rustyfiles'ta aç").into(),
+            label: t!("Cairrin'de aç").into(),
             action: Rc::new(move |_, cx: &mut App| {
                 crate::look::LookManager::close(cx);
                 open_in_rustyfiles(path.clone());
@@ -76,14 +76,14 @@ fn open_in_rustyfiles(path: PathBuf) {
         if rf_win::single_instance::send_to(&rf_win::single_instance::instance_name(), &msg) {
             return;
         }
-        let exe = std::env::current_exe().map(|e| e.with_file_name("rustyfiles.exe"));
+        let exe = std::env::current_exe().map(|e| e.with_file_name("cairrin.exe"));
         match exe {
             Ok(exe) if exe.exists() => {
                 if let Err(e) = std::process::Command::new(exe).arg(arg).spawn() {
-                    log::warn!("rustyfiles başlatılamadı: {e}");
+                    log::warn!("Cairrin başlatılamadı: {e}");
                 }
             }
-            _ => log::warn!("rustyfiles.exe bulunamadı"),
+            _ => log::warn!("cairrin.exe bulunamadı"),
         }
     });
 }

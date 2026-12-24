@@ -61,7 +61,7 @@ pub enum AppKind {
 impl AppKind {
     pub fn name(self) -> &'static str {
         match self {
-            AppKind::Rustyfiles => "rustyfiles",
+            AppKind::Rustyfiles => "cairrin",
             AppKind::Explorer => "File Explorer",
             AppKind::Files => "Files",
             AppKind::FilePilot => "File Pilot",
@@ -743,7 +743,7 @@ mod tests {
     fn the_test_never_closes_rustyfiles_own_windows() {
         use super::{Win, to_close};
         let w = |hwnd, pid, title: &str| Win { hwnd, pid, title: title.into() };
-        let wins = [w(1, 10, "rf-bench 100000 - File Explorer"), w(2, 20, "bench/rf-bench 100000 - rustyfiles"), w(3, 10, "Downloads")];
+        let wins = [w(1, 10, "rf-bench 100000 - File Explorer"), w(2, 20, "bench/rf-bench 100000 - Cairrin"), w(3, 10, "Downloads")];
         assert_eq!(to_close(&wins, 20), vec![1]);
     }
 

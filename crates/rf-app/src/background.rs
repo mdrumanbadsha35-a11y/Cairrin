@@ -24,8 +24,9 @@ const NOTIFY_AFTER: Duration = Duration::from_secs(10);
 /// The argument of the start at sign-in (`rf_win::dialogs::set_start_with_windows`): the app starts with no window. What runs in the
 /// background starts as at any start (the Dock, DirectLook, the update check, the tray icon when the setting has it); the first window
 /// comes when the user opens rustyfiles, at once, since the process is already there. A start like this while rustyfiles already runs
-/// only greets it (`search_pipe::START_MSG`, which opens nothing).
+/// only greets it ([`START_MSG`], which opens nothing).
 pub const START_ARG: &str = "--background";
+pub const START_MSG: &str = "\u{1}no-window";
 
 pub fn quitting() -> bool {
     QUITTING.load(Ordering::Relaxed)
@@ -33,8 +34,8 @@ pub fn quitting() -> bool {
 
 fn labels() -> rf_win::tray::Labels {
     rf_win::tray::Labels {
-        tooltip: "rustyfiles".into(),
-        open: t!("rustyfiles'ı aç").into(),
+        tooltip: "Cairrin".into(),
+        open: t!("Cairrin'i aç").into(),
         new_window: t!("Yeni pencere").into(),
         settings: t!("Ayarlar").into(),
         quit: t!("Çıkış").into(),
@@ -44,18 +45,14 @@ fn labels() -> rf_win::tray::Labels {
 /// Bu süreç DirectLook: rustyfiles'ın bildirim alanı simgesi gösterilmez (DirectLook'un kendisi var).
 pub static DIRECTLOOK_PROCESS: AtomicBool = AtomicBool::new(false);
 
-/// This process is the dock (`rustyfiles --dock`): a side process like DirectLook, so it owns no tray icon, no name index and no
-/// hotkey, and does not start or stop the dock itself.
-pub static DOCK_PROCESS: AtomicBool = AtomicBool::new(false);
-
 /// This process is a one-shot window opened beside an already running elevated instance (issue 2591):
 /// it owns no tray icon, does not stay in the background when closed, and leaves machine-wide
 /// services (Dock, DirectLook, Explorer catch, handover/search pipes) to the elevated instance.
 pub static ONE_SHOT_PROCESS: AtomicBool = AtomicBool::new(false);
 
-/// A process that only helps the main rustyfiles (DirectLook, the dock) and must leave the machine-wide things to it.
+/// A process that only helps the main rustyfiles (DirectLook) and must leave the machine-wide things to it.
 pub fn side_process() -> bool {
-    DIRECTLOOK_PROCESS.load(Ordering::Relaxed) || DOCK_PROCESS.load(Ordering::Relaxed)
+    DIRECTLOOK_PROCESS.load(Ordering::Relaxed)
 }
 
 /// True when this process is a one-shot window opened beside an elevated instance.
@@ -193,9 +190,6 @@ pub fn quit_all(cx: &mut App) {
     #[cfg(windows)]
     if crate::hyperdrive::mount::defer(crate::hyperdrive::mount::End::Quit, cx) { return; }
     QUITTING.store(true, Ordering::Relaxed);
-    if rf_win::engine_guard::shell_present() {
-        crate::dock::control::stop_now();
-    }
     // (sent here and now, not from a thread of its own: this process is about to end). Not when DirectLook has work of its own, the
     // Space key in Explorer and on the desktop (issue 681: after an Exit, Space in Explorer no longer worked until the next sign-in).
     if !crate::look::config::LookSettings::load().stays_alone() {
