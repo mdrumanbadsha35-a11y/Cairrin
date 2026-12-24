@@ -664,7 +664,11 @@ impl Converter {
             }
             let t = self.thumb.as_ref().unwrap();
             let (target, srv, staging) = (Target { texture: t.target.texture.clone(), rtv: t.target.rtv.clone(), width: bw, height: bh }, t.srv.clone(), t.staging.clone());
-            self.convert(src, params, &target)?;
+            let converted = self.convert(src, params, &target);
+            // `views` holds on to the frames' textures for the next picture of the same video. A thumbnail's next picture is another
+            // video's, so they would only pile up: up to 64 videos' decoder surfaces, 5.5 GB on a folder of camera clips.
+            self.views.clear();
+            converted?;
             if let Some(srv) = &srv {
                 self.context.GenerateMips(srv);
             }
