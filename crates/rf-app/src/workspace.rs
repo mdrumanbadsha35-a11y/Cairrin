@@ -7807,6 +7807,9 @@ impl Workspace {
         };
         let on = |k: &str| !hidden.iter().any(|h| h == k);
         let extra = |k: &str| extras.iter().any(|h| h == k);
+        // (a button that needs a selection, only while it can be used: `toolbar_selection_buttons`)
+        let come_and_go = !windows_theme && cx.global::<crate::settings::Settings>().toolbar_selection_buttons;
+        let offered = |usable: bool| usable || !come_and_go;
         let mut inline_commands = Vec::new();
         let mut menu_commands = Vec::new();
         for (i, command) in commands.into_iter().enumerate() {
@@ -7851,30 +7854,30 @@ impl Workspace {
                 "newfolder" => extra("newfolder").then(|| {
                     cmd("cb-newfolder", L::FolderPlus, "Yeni klasör  (Ctrl+Shift+N)", in_folder || cloud, look("newfolder"), cx, |_, w, cx| w.dispatch_action(Box::new(NewFolder), cx)).into_any_element()
                 }),
-                "cut" => on("cut").then(|| {
+                "cut" => (on("cut") && offered(transfer_sel)).then(|| {
                     cmd("cb-cut", L::Scissors, "Kes  (Ctrl+X)", transfer_sel, look("cut"), cx, |this, w, cx| {
                         this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_win::fileops::Transfer::Move, w, cx))
                     })
                     .into_any_element()
                 }),
-                "copy" => on("copy").then(|| {
+                "copy" => (on("copy") && offered(transfer_sel)).then(|| {
                     cmd("cb-copy", L::Copy, "Kopyala  (Ctrl+C)", transfer_sel, look("copy"), cx, |this, w, cx| {
                         this.with_tab(cx, |v, cx| v.copy_to_clipboard(rf_win::fileops::Transfer::Copy, w, cx))
                     })
                     .into_any_element()
                 }),
                 "paste" => on("paste").then(|| cmd("cb-paste", L::ClipboardPaste, "Yapıştır  (Ctrl+V)", paste_ok, look("paste"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.paste(w, cx))).into_any_element()),
-                "rename" => on("rename").then(|| {
+                "rename" => (on("rename") && offered(renamable_sel)).then(|| {
                     cmd("cb-rename", L::TextCursorInput, "Yeniden adlandır  (F2)", renamable_sel, look("rename"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.rename_selection(w, cx))).into_any_element()
                 }),
                 // (Windows' share sheet: Linux has none, and the button did nothing there)
-                "share" => (on("share") && !cfg!(target_os = "linux")).then(|| cmd("cb-share", L::Share2, "Paylaş", writable_sel, look("share"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.share(w, cx))).into_any_element()),
+                "share" => (on("share") && offered(writable_sel) && !cfg!(target_os = "linux")).then(|| cmd("cb-share", L::Share2, "Paylaş", writable_sel, look("share"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.share(w, cx))).into_any_element()),
                 // the devices nearby in one click, as the right-click menu's "Ferry ile gönder" (off unless asked for)
                 "ferry" => extra("ferry").then(|| drop("cb-ferry", L::Send, None, "Ferry ile gönder", ferry_sel, look("ferry"), cx, |_, _| crate::ctx_menu::BarMenu::Ferry).into_any_element()),
-                "delete" => on("delete").then(|| {
+                "delete" => (on("delete") && offered(transfer_sel)).then(|| {
                     cmd("cb-delete", L::Trash, "Sil  (Del)", transfer_sel, look("delete"), cx, |this, w, cx| this.with_tab(cx, |v, cx| v.delete_selected(false, w, cx))).into_any_element()
                 }),
-                "props" => on("props").then(|| {
+                "props" => (on("props") && offered(has_sel)).then(|| {
                     cmd("cb-props", L::Wrench, "Özellikler  (Alt+Enter)", in_folder, look("props"), cx, |this, _, cx| {
                         this.with_tab(cx, |v, cx| if v.selection_paths().is_empty() { v.folder_properties(cx) } else { v.properties(cx) })
                     })

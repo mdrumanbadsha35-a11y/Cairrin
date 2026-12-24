@@ -1111,6 +1111,14 @@ pub fn is_true(b: &bool) -> bool {
     *b
 }
 
+fn default_sidebar_folded() -> Vec<String> {
+    vec!["network".into(), "tags".into()]
+}
+
+pub fn is_default_sidebar_folded(v: &[String]) -> bool {
+    v == default_sidebar_folded()
+}
+
 pub fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
@@ -1188,8 +1196,9 @@ pub struct Settings {
     pub sidebar_hidden: Vec<String>,
     /// Sidebar sections folded shut with a click on their heading ("pinned", "folders", "drives", "devices", "cloud", "libraries",
     /// "network", "tags"): the heading stays, the rows under it go (issues 351 and 1050). Not a choice of Settings but where the user left the
-    /// sidebar, kept across starts like its width.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// sidebar, kept across starts like its width. Network and Tags start folded: most people never open them, and with them open the
+    /// list did not fit a normal window. (Skipped at its default, not when empty: "every section open" is a choice to keep.)
+    #[serde(skip_serializing_if = "is_default_sidebar_folded")]
     pub sidebar_folded: Vec<String>,
     /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100, 112 or 125); 0 = the same as the window's
     /// (issue 266: the sidebar denser without the rest of the window changing).
@@ -1270,6 +1279,9 @@ pub struct Settings {
     pub sidebar_windows_icons: bool,
     /// The command bar's pictures in the accent colour, as Files draws them (issue 413). Off.
     pub toolbar_accent_icons: bool,
+    /// Cut, Copy, Rename, Share, Delete and Properties are on the command bar only while something is selected. On: with nothing
+    /// selected they were a row of grey pictures that did nothing. The Windows File Explorer look keeps them, as Explorer does.
+    pub toolbar_selection_buttons: bool,
     /// Windows File Explorer's pictures in the context menus without the rest of its look (issue 407). Off.
     pub menu_windows_icons: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1973,7 +1985,7 @@ pub struct Settings {
     pub text_editor_path: String,
     /// The program every Git command runs (another Git, or `wslgit.exe`); empty: `git` from the PATH.
     pub git_path: String,
-    /// Git status in the list (the column, the mark after a name, the commit columns) inside repositories (on). Off: no Git command
+    /// Git status in the list (the column, the mark after a name, the commit columns) inside repositories (off). Off: no Git command
     /// is run for the list at all (Discussion 734: a Downloads folder inside a repository showed marks its owner never wanted).
     pub git_integration: bool,
 
@@ -2455,7 +2467,7 @@ impl Default for Settings {
             default_row_size: 1,
             default_grid_size: 2,
             show_hidden: false,
-            preview_open: true,
+            preview_open: false,
             picker_preview_open: true,
             picker_sidebar_rail: true,
             picker_see_through: false,
@@ -2470,7 +2482,7 @@ impl Default for Settings {
             sidebar_extra_compact: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
-            sidebar_folded: Vec::new(),
+            sidebar_folded: default_sidebar_folded(),
             drive_places: Vec::new(),
             sidebar_groups: Vec::new(),
             sidebar_groups_on: false,
@@ -2491,6 +2503,7 @@ impl Default for Settings {
             toolbar_windows_icons: false,
             sidebar_windows_icons: false,
             toolbar_accent_icons: false,
+            toolbar_selection_buttons: true,
             menu_windows_icons: false,
             toolbar_extra: Vec::new(),
             toolbar_commands: Vec::new(),
@@ -2781,7 +2794,7 @@ impl Default for Settings {
             terminal_arguments: String::new(),
             text_editor_path: String::new(),
             git_path: String::new(),
-            git_integration: true,
+            git_integration: false,
             show_flatten: false,
             space_quicklook: false,
             quicklook_path: String::new(),

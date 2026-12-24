@@ -11075,13 +11075,16 @@ impl FolderView {
                     if show_size {
                     let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
                     let cell = match calc_link {
-                        // "Boyutu hesapla": measures just this folder (doesn't select the row)
+                        // "Boyutu hesapla": measures just this folder (doesn't select the row). Seen only while the pointer is on the
+                        // row: the same words on every folder drowned the sizes of the files.
                         Some(dir) => cell.child(
                             div()
                                 .id(("calc-size", vi))
                                 .text_xs()
                                 .text_color(p.text_tertiary)
                                 .cursor_pointer()
+                                .opacity(0.)
+                                .group_hover("rowgrp", |s| s.opacity(1.))
                                 .hover(|s| s.text_color(p.accent).underline())
                                 .overflow_hidden()
                                 .text_ellipsis()

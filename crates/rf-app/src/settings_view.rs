@@ -4109,6 +4109,16 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 Some(t!("Araç çubuğunun simgeleri Windows'un vurgu renginde, Files'taki gibi")),
                 switch("tb-accent-icons", &pp, accent_icons, move |_, cx| settings::update(cx, |s| s.toolbar_accent_icons = !accent_icons)),
             ));
+            // (the Explorer look keeps every button, as Explorer does)
+            if !explorer {
+                let come_and_go = s.toolbar_selection_buttons;
+                rows.push(sub(
+                    &pp,
+                    t!("Dosya düğmeleri yalnızca seçim varken"),
+                    Some(t!("Kes, Kopyala, Yeniden adlandır, Paylaş, Sil ve Özellikler bir öğe seçilince görünür")),
+                    switch("tb-selection-buttons", &pp, come_and_go, move |_, cx| settings::update(cx, |s| s.toolbar_selection_buttons = !come_and_go)),
+                ));
+            }
             // the left group in its order, lines included
             for (i, name) in bar_order.iter().enumerate() {
                 // where the right side begins: what is under it stands at the right of the bar (issue 405)

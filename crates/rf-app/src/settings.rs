@@ -873,8 +873,13 @@ show_hidden = true").unwrap();
     #[test]
     fn a_sidebar_section_folds_and_opens_again_and_is_kept() {
         let mut s = Settings::default();
-        assert!(!s.sidebar_section_folded("drives"), "every section starts open");
+        assert!(!s.sidebar_section_folded("drives"), "the drives start open");
+        assert!(s.sidebar_section_folded("network") && s.sidebar_section_folded("tags"), "Network and Tags start folded");
         assert!(!toml::to_string_pretty(&s).unwrap().contains("sidebar_folded"), "default settings must not gain keys");
+        s.toggle_sidebar_section("network");
+        s.toggle_sidebar_section("tags");
+        let open: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert!(open.sidebar_folded.is_empty(), "every section open is kept across a restart too");
         s.toggle_sidebar_section("drives");
         s.toggle_sidebar_section("tags");
         assert!(s.sidebar_section_folded("drives") && s.sidebar_section_folded("tags"));
@@ -885,7 +890,7 @@ show_hidden = true").unwrap();
         assert!(!s.sidebar_section_folded("drives"), "a second click opens it again");
         assert_eq!(s.sidebar_folded, ["tags"], "opened, it leaves nothing behind");
         let old: Settings = toml::from_str("sidebar_hidden = [\"network\"]").unwrap();
-        assert!(old.sidebar_folded.is_empty());
+        assert_eq!(old.sidebar_folded, ["network", "tags"]);
     }
 
     #[test]

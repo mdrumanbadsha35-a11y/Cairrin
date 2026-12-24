@@ -18,10 +18,11 @@ pub const SEP: &str = "sep";
 /// nothing after it.
 pub const GAP: &str = "gap";
 
-/// The left group in the ordinary look, as it always stood.
+/// The left group in the ordinary look. Paste stands before Cut and Copy: those come and go with the selection
+/// (`Settings::toolbar_selection_buttons`), and Paste would move each time.
 /// (the three selection commands, issue 406, and the View menu's switches, issue 405, are off unless asked for, as Undo and Redo)
 pub const DEFAULT: [&str; 28] = [
-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "props", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh",
+    "new", "newfolder", "paste", SEP, "cut", "copy", "rename", "share", "ferry", "delete", "props", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh",
     "undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", "more",
 ];
 

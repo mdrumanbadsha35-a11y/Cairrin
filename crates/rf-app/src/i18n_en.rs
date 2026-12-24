@@ -1475,6 +1475,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Menülerde Windows simgeleri", "Windows icons in menus"),
     ("Sağ tık menülerinde Windows Dosya Gezgini'nin simgeleri, görünümün geri kalanı değişmeden", "Windows File Explorer's icons in the right-click menus, with the rest of the look unchanged"),
     ("Simgeler vurgu renginde", "Icons in the accent colour"),
+    ("Dosya düğmeleri yalnızca seçim varken", "File buttons only with a selection"),
+    ("Kes, Kopyala, Yeniden adlandır, Paylaş, Sil ve Özellikler bir öğe seçilince görünür", "Cut, Copy, Rename, Share, Delete and Properties appear when something is selected"),
     ("Araç çubuğunun simgeleri Windows'un vurgu renginde, Files'taki gibi", "The toolbar's icons in Windows' accent colour, as in Files"),
     ("Araç çubuğunda Windows Dosya Gezgini'nin simgeleri", "Windows File Explorer's icons on the toolbar"),
     ("Kenar çubuğunda ve sekmelerde Windows simgeleri", "Windows icons in the sidebar and on tabs"),
