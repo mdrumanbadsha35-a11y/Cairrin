@@ -62,11 +62,7 @@ pub fn thumbnail(path: &Path, size: u32) -> Option<Bgra> {
         if len < 1024 || len > MAX_BYTES || at.checked_add(len as u64).is_none_or(|end| end > total) {
             continue;
         }
-        let mut start = vec![0u8; len.min(64 * 1024)];
-        if file.seek(SeekFrom::Start(at)).is_err() || file.read_exact(&mut start).is_err() {
-            continue;
-        }
-        let Ok((w, h)) = image::ImageReader::with_format(std::io::Cursor::new(&start), image::ImageFormat::Jpeg).into_dimensions() else { continue };
+        let Some((w, h)) = jpeg_size_at(&mut file, at, len) else { continue };
         let side = w.max(h);
         // a JPEG's preview has to have the picture's own proportions (see `same_shape`)
         if found.main.is_some_and(|main| !same_shape(main, (w, h))) {
@@ -112,6 +108,30 @@ pub fn thumbnail(path: &Path, size: u32) -> Option<Bgra> {
     })
     .ok()
     .flatten()
+}
+
+/// The width and height of the JPEG of `len` bytes at `at`, from its beginning.
+///
+/// WHY TWO READS. The size stands behind the JPEG's own blocks of camera data. Most previews have little of it, but Nikon's (Z 5, Z 50,
+/// Z 6II) begin with an EXIF block of 65 534 bytes, the most one block can hold: 64 KB ended just before the size, every one of their
+/// previews was passed over, and a folder of Nikon photos was made from the whole pictures (34 ms each instead of about 5).
+fn jpeg_size_at(file: &mut File, at: u64, len: usize) -> Option<(u32, u32)> {
+    const FIRST: usize = 64 * 1024;
+    const MORE: usize = 256 * 1024;
+    let mut start = Vec::new();
+    for upto in [FIRST, MORE] {
+        let have = start.len();
+        if have == len {
+            break;
+        }
+        start.resize(len.min(upto), 0);
+        file.seek(SeekFrom::Start(at + have as u64)).ok()?;
+        file.read_exact(&mut start[have..]).ok()?;
+        if let Ok(size) = image::ImageReader::with_format(std::io::Cursor::new(&start), image::ImageFormat::Jpeg).into_dimensions() {
+            return Some(size);
+        }
+    }
+    None
 }
 
 /// What a file's head names: where its JPEG previews are (offset in the file, length) and the picture's orientation (1 to 8).
@@ -649,8 +669,11 @@ mod tests {
 
     /// A JPEG whose Multi-Picture block names the main picture, then a second picture of the given MP type that follows it.
     fn multi_picture_jpeg(second_kind: u32) -> Vec<u8> {
+        multi_picture_jpeg_of(second_kind, halves_jpeg(1616, 1080))
+    }
+
+    fn multi_picture_jpeg_of(second_kind: u32, preview: Vec<u8>) -> Vec<u8> {
         let main = halves_jpeg(96, 64);
-        let preview = halves_jpeg(1616, 1080);
         // APP2 "MPF\0" + a TIFF block with one entry 0xB002 (two 16-byte records at offset 26: the main picture, then the preview)
         let mut mpf = b"II\x2a\0\x08\0\0\0".to_vec();
         mpf.extend_from_slice(&1u16.to_le_bytes());
@@ -685,6 +708,20 @@ mod tests {
     fn a_jpegs_multi_picture_preview_is_found() {
         let p = temp("camera.jpg", &multi_picture_jpeg(0x01_0002));
         let b = thumbnail(&p, 256).expect("the preview after the main picture");
+        assert_eq!((b.width, b.height), (256, 171));
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    /// A Nikon's previews begin with the largest EXIF block there can be: their size stands past the first 64 KB.
+    #[test]
+    fn a_preview_behind_a_full_block_of_camera_data_is_found() {
+        let plain = halves_jpeg(640, 427);
+        let mut preview = vec![0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFE];
+        preview.extend_from_slice(b"Exif\0\0");
+        preview.resize(4 + 0xFFFE, 0);
+        preview.extend_from_slice(&plain[2..]);
+        let p = temp("nikon.jpg", &multi_picture_jpeg_of(0x01_0001, preview));
+        let b = thumbnail(&p, 256).expect("the preview, read past its own camera data");
         assert_eq!((b.width, b.height), (256, 171));
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
