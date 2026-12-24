@@ -36,6 +36,7 @@ mod auto_cols;
 mod file_age;
 /// The folded groups of the folders left lately, for Back and Up.
 mod fold_memory;
+mod frame_trace;
 /// Columns for any Windows property (the "Diğer sütunlar…" columns).
 pub(crate) mod prop_cols;
 /// The Photos layout: justified rows of pictures under month headers.
@@ -14268,6 +14269,7 @@ pub(crate) fn open_in_background_sorted(path: PathBuf, key: SortKey, ascending: 
 
 impl Render for FolderView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.trace_frames(window, cx);
         // A hidden tab may have missed both disabling and enabling the add-on.
         #[cfg(windows)]
         if self.cloud_generation.is_some_and(|g| !crate::hyperdrive::is_current(g)) {

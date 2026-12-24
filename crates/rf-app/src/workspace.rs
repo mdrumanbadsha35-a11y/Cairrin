@@ -723,6 +723,32 @@ struct ToolbarChrome {
     omnibar_min_w_px: f32,
 }
 
+/// `el`, fading in the first time it is drawn after it was not there. As it is with animations off.
+fn fade_in(id: SharedString, el: AnyElement) -> AnyElement {
+    if !crate::settings::animations() {
+        return el;
+    }
+    div()
+        .flex_shrink_0()
+        .child(el)
+        .with_animation(ElementId::Name(id), Animation::new(std::time::Duration::from_millis(130)).with_easing(ease_out_quint()), |d, t| d.opacity(t))
+        .into_any_element()
+}
+
+/// What is in a side pane, coming in from the right as the pane opens. Only the content moves: the pane has its width at once, so the
+/// file list is laid out once and not on every frame.
+fn glide_in(id: &'static str, content: impl IntoElement) -> AnyElement {
+    if !crate::settings::animations() {
+        return content.into_any_element();
+    }
+    div()
+        .size_full()
+        .relative()
+        .child(content)
+        .with_animation(id, Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_out_quint()), |d, t| d.opacity(t).left(px(20. * (1. - t))))
+        .into_any_element()
+}
+
 fn toolbar_chrome(available_width: f32, explorer_look: bool, has_settings_button: bool) -> ToolbarChrome {
     let nav_count = 4. + if has_settings_button { 1. } else { 0. };
     let gap_count = nav_count + 1.;
@@ -7976,7 +8002,9 @@ impl Workspace {
                 _ => None,
             };
             if let Some(el) = el {
-                slots.push(Some(el));
+                // (the buttons that come with a selection fade in: all at once, they looked like a flicker of the bar)
+                let comes = come_and_go && matches!(name.as_str(), "cut" | "copy" | "rename" | "share" | "delete" | "props");
+                slots.push(Some(if comes { fade_in(SharedString::from(format!("cb-in-{name}")), el) } else { el }));
             }
         }
         let left_group: Vec<AnyElement> = crate::toolbar_layout::tidy(slots).into_iter().map(|el| el.unwrap_or_else(|| sep().into_any_element())).collect();
@@ -12338,7 +12366,7 @@ impl Render for Workspace {
                         .shadow_lg()
                         .border_l_1()
                         .border_color(p.divider)
-                        .child(self.pane_content(&p, cx))
+                        .child(glide_in("preview-in", self.pane_content(&p, cx)))
                         .on_key_down(cx.listener(Self::preview_key))
                         .child(resize_handle("preview-resize", ResizePreview, true)),
                 )
@@ -12351,7 +12379,7 @@ impl Render for Workspace {
                         .relative()
                         .border_l_1()
                         .border_color(p.divider)
-                        .child(self.pane_content(&p, cx))
+                        .child(glide_in("preview-in", self.pane_content(&p, cx)))
                         .on_key_down(cx.listener(Self::preview_key))
                         .child(resize_handle("preview-resize", ResizePreview, true)),
                 )

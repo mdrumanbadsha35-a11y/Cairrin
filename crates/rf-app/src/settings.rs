@@ -1199,11 +1199,11 @@ theme = \"dark\"
     }
 
     #[test]
-    fn folder_animations_defaults_off_and_round_trips_all_modes() {
+    fn folder_animations_are_on_by_default_and_round_trip_all_modes() {
         use super::FolderAnimPref;
 
-        assert_eq!(Settings::default().folder_animations, FolderAnimPref::Off);
-        assert_eq!(toml::from_str::<Settings>("").unwrap().folder_animations, FolderAnimPref::Off);
+        assert_eq!(Settings::default().folder_animations, FolderAnimPref::Auto);
+        assert_eq!(toml::from_str::<Settings>("").unwrap().folder_animations, FolderAnimPref::Auto);
 
         for mode in [
             FolderAnimPref::Off,

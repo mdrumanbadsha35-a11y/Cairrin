@@ -1550,7 +1550,8 @@ pub struct Settings {
     /// Folder name of a freedesktop pack under `%APPDATA%\rustyfiles\icon-themes` (empty = none).
     pub icon_theme_pack: String,
     pub animations: AnimPref,
-    /// Brief WinUI-style slide and fade transitions when navigating folders or switching tabs (off by default).
+    /// Brief WinUI-style slide and fade transitions when navigating folders or switching tabs. On (`Auto`): measured on a 120 Hz screen
+    /// they drop no frame, and without them a folder replaced another with nothing to say which way one went.
     pub folder_animations: FolderAnimPref,
     /// Extend the Windows File Explorer look to the navigation, toolbar, and file-list appearance.
     pub windows_file_explorer_theme: bool,
@@ -2612,7 +2613,7 @@ impl Default for Settings {
             icon_theme: IconThemePref::Windows,
             icon_theme_pack: String::new(),
             animations: AnimPref::System,
-            folder_animations: FolderAnimPref::Off,
+            folder_animations: FolderAnimPref::Auto,
             windows_file_explorer_theme: false,
             menu_material: MenuMaterial::default(),
             compact_window: false,
@@ -3028,7 +3029,7 @@ pub fn animations() -> bool {
     }
 }
 
-/// Active folder navigation and tab content transition mode (opt-in; returns [`FolderAnimPref::Off`] whenever [`animations`] is off).
+/// Active folder navigation and tab content transition mode (returns [`FolderAnimPref::Off`] whenever [`animations`] is off).
 pub fn folder_animations() -> FolderAnimPref {
     if !animations() {
         return FolderAnimPref::Off;
