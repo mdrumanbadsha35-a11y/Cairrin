@@ -152,7 +152,6 @@ const MENU_OTHER_MOVE: u32 = 20;
 const MENU_EXTRACT_SMART: u32 = 21;
 const MENU_EXTRACT_PICK: u32 = 22;
 const MENU_TERMINAL_ADMIN: u32 = 23;
-const MENU_HYPERDOWNLOAD: u32 = 24;
 const MENU_FERRY: u32 = 25;
 const MENU_COPY_NAME: u32 = 26;
 const MENU_COPY_STEM: u32 = 27;
@@ -1800,14 +1799,6 @@ impl FolderView {
                 }
                 v.push(item(MENU_EXTRACT_PICK, t!("Şuraya çıkar…")));
             }
-            // a .torrent file, with HyperDownload installed, as in our menu (issue 641)
-            if items.len() == 1
-                && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-                && items[0].is_file()
-                && crate::addons::installed(crate::hyperdownload::ID).is_some()
-            {
-                v.push(item(MENU_HYPERDOWNLOAD, t!("hyperdownload ile indir")));
-            }
             v.push(item(MENU_ZIP, t!("ZIP olarak sıkıştır")));
             v.push(item(MENU_7Z, t!("7z olarak sıkıştır")));
             v.push(item(MENU_TAGS, t!("Etiketle…")));
@@ -1942,12 +1933,6 @@ impl FolderView {
                     crate::status_center::extract_to(cx, tag_items.clone(), to);
                 }
                 MenuOutcome::Custom(MENU_EXTRACT_PICK) => crate::status_center::extract_pick(cx, tag_items.clone()),
-                MenuOutcome::Custom(MENU_HYPERDOWNLOAD) => {
-                    if let Some(file) = tag_items.first() {
-                        let dir = file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-                        crate::hyperdownload::download_torrent(file.clone(), dir, cx)
-                    }
-                }
                 MenuOutcome::Custom(id @ (MENU_ZIP | MENU_7Z)) => {
                     let format = if id == MENU_ZIP { rf_archive::Format::Zip } else { rf_archive::Format::SevenZ };
                     if let Some(first) = tag_items.first() {

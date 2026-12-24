@@ -1194,9 +1194,10 @@ impl MenuView {
     }
 
     /// Takes the lazy submenu `key` out of the menu for now: it is added at the end (after a line) when its items arrive and are not
-    /// empty, and never shown when they are (issue 368: "Show more options" showed for a moment and then went).
+    /// empty, and never shown when they are (issue 368: "Show more options" showed for a moment and then went). One with rows of its
+    /// own to show (`fallback`) stays: it is never empty.
     pub fn hold_back(&mut self, key: &'static str) {
-        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key));
+        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, fallback: None }, .. } if *k == key));
         if let Some(ix) = pos {
             let mut root: Vec<Item> = self.root.iter().cloned().collect();
             let item = root.remove(ix);

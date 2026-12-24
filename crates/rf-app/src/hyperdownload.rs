@@ -500,7 +500,6 @@ fn ask_files(name: String, files: Vec<(String, u64)>, suggested: Vec<usize>, rep
 #[derive(Clone, Debug)]
 pub enum Source {
     Link(String),
-    TorrentFile(PathBuf),
     /// A download HyperDownload already has (one the browser extension handed it), by its GID.
     Follow(String),
 }
@@ -556,20 +555,13 @@ pub fn download(url: String, dir: PathBuf, cx: &mut gpui::App) {
     download_source(Source::Link(url), dir, cx)
 }
 
-/// A `.torrent` file's download, into `dir`.
-pub fn download_torrent(file: PathBuf, dir: PathBuf, cx: &mut gpui::App) {
-    download_source(Source::TorrentFile(file), dir, cx)
-}
-
 pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui::App) {
     let label = match &source {
         Source::Link(u) => label_of(u),
-        Source::TorrentFile(p) => p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         Source::Follow(_) => crate::t!("tarayıcıdan").to_string(),
     };
     let url = match &source {
         Source::Link(u) => u.clone(),
-        Source::TorrentFile(p) => p.display().to_string(),
         Source::Follow(g) => g.clone(),
     };
     let title = format!("{} {}", crate::t!("İndiriliyor:"), label);
@@ -617,10 +609,6 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui::App) {
             let options = json!({ "dir": dir.display().to_string() });
             let gid = match &source {
                 Source::Link(u) => rpc.call("aria2.addUri", vec![json!([u]), options]),
-                Source::TorrentFile(p) => {
-                    let bytes = std::fs::read(p).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
-                    rpc.call("aria2.addTorrent", vec![json!(base64(&bytes)), json!([]), options])
-                }
                 Source::Follow(g) => Ok(json!(g)),
             }
             .map_err(anyhow::Error::msg)?;

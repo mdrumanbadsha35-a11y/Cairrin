@@ -262,6 +262,7 @@ impl FolderView {
         // comes after all. It is taken out before the menu's window is made: taken out after, the window opened with its height and
         // then shrank (issues 4146, 4058: it was held back only where it had come back empty the last time for the same kind of
         // item, so the first menu of each kind opened with it and changed size).
+        let seldom = seldom_of(&menu);
         let menu_view = fluent_menu::show_context_holding(menu, pos, "more", window, cx);
         // The user's own programs for the first selected file's type (Settings > File types): read with their icons
         // on the Open with task below, never on the UI thread (a registry read here would stall the click).
@@ -382,6 +383,7 @@ impl FolderView {
                     packaged.retain(|p| !rf_win::pkgverbs::is_windows_terminal_family(&p.family));
                 }
                 let more = with_packaged(packaged, more, &cx.global::<crate::settings::Settings>().menu, &names);
+                let more = with_seldom(seldom, more);
                 let inline = !cx.global::<crate::settings::Settings>().menu.shell_submenu;
                 if let Some(m) = menu_weak.upgrade() {
                     m.update(cx, |m, cx| {
@@ -859,18 +861,6 @@ impl FolderView {
         if mp.convert && !in_archive && let Some(rows) = convert_rows(items) {
             v.push(Item::sub(t!("Dönüştür"), icon(L::Replace), rows));
         }
-        // a .torrent file, with HyperDownload installed: downloaded next to it
-        if items.len() == 1
-            && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-            && items[0].is_file()
-            && crate::addons::installed(crate::hyperdownload::ID).is_some()
-        {
-            let file = items[0].clone();
-            v.push(Item::action(t!("hyperdownload ile indir"), icon(L::Download), move |_, cx| {
-                let dir = file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-                crate::hyperdownload::download_torrent(file.clone(), dir, cx)
-            }));
-        }
         let extract_from = v.len();
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
             use crate::status_center::ExtractTo;
@@ -947,11 +937,6 @@ impl FolderView {
                 &d,
             ));
         }
-        if single_dir && can_open_terminal(&target_dir) {
-            if let Some(row) = inalterm_row(&target_dir) {
-                v.push(row);
-            }
-        }
         if self.home_target().is_some() {
             // Home's recent items: take one off this list (issue 2360). The file stays, and Windows' own recent items are left
             // alone; the item comes back when it is used again, as with "Clear" above the list.
@@ -989,6 +974,13 @@ impl FolderView {
             quick.retain(|q| q.icon != L::Share2);
         }
         own_access_keys(&mut v);
+        if folds_seldom(cx) {
+            let seldom = [
+                t!("Yeni pencerede aç"), t!("Gönder"), t!("Adı kopyala"), t!("Seçimle klasör oluştur"), t!("Klasörü düzleştir"), t!("Masaüstü arka planı yap"),
+                t!("Etiketler"), t!("Seç"), t!("Ferry ile gönder"), terminal_labels().0,
+            ];
+            v = fold_seldom(v, &seldom);
+        }
         Menu { quick, items: v }
     }
 
@@ -1051,10 +1043,6 @@ impl FolderView {
         if !in_archive {
             v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
         }
-        // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
-        if !in_archive && !rf_win::ftp::is_remote(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
-            v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
-        }
         let d = dir.to_path_buf();
         // (the switches that take these out of an item's menu take them out of the empty space's too)
         if mp.pin {
@@ -1089,9 +1077,6 @@ impl FolderView {
                 .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+`", cx)),
                 &d,
             ));
-            if let Some(row) = inalterm_row(dir) {
-                v.push(row);
-            }
         }
         // the folder organizer: only where the folder has rules
         if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
@@ -1116,6 +1101,13 @@ impl FolderView {
         v.push(Item::Separator);
         v.push(Item::Sub { hint: None, mnemonic: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
         own_access_keys(&mut v);
+        if folds_seldom(cx) {
+            let seldom = [
+                t!("Gruplandır"), t!("Seç"), t!("Kısayol yapıştır"), t!("Kenar çubuğuna sabitle"), t!("Yolu kopyala"), t!("Adı kopyala"), t!("Disk kullanımını göster"),
+                t!("Gizli öğeleri göster"), t!("Klasörü düzenle"), "Git",
+            ];
+            v = fold_seldom(v, &seldom);
+        }
         Menu { quick: self.quick_clipboard(me, false), items: v }
     }
 
@@ -1152,32 +1144,11 @@ fn with_admin_terminal(row: Item, dir: &std::path::Path) -> Item {
 }
 
 /// The terminal rows of a menu for `dir`: "Open in terminal" (named for the terminal chosen) with "as administrator" as its side
-/// button, and inalterm's own row where `inalterm_row` wants it. For the menus that are not the file list's (the sidebar), which
+/// button. For the menus that are not the file list's (the sidebar), which
 /// had two rows of their own, always named for Windows Terminal (the user, 2026-12-23).
 pub(crate) fn terminal_rows(dir: &std::path::Path) -> Vec<Item> {
     let d = dir.to_path_buf();
-    let mut rows = vec![with_admin_terminal(Item::action(terminal_labels().0, icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())), dir)];
-    rows.extend(inalterm_row(dir));
-    rows
-}
-
-/// The "Open in inalterm" row beside the terminal's own, with its administrator button: only while inalterm is installed and is NOT
-/// the terminal chosen. When it is, the terminal row itself is inalterm's (`terminal_labels`) and a second one showed the same row
-/// twice (the user, 2026-12-23); and the row had no way to start inalterm as administrator.
-fn inalterm_row(dir: &std::path::Path) -> Option<Item> {
-    if !inalterm_row_wanted(crate::addons::installed(INALTERM).is_some(), rf_win::shell::is_inalterm_selected()) {
-        return None;
-    }
-    let (d, a) = (dir.to_path_buf(), dir.to_path_buf());
-    Some(
-        Item::action(t!("inalterm'de aç"), icon(L::SquareTerminal), move |_, _| open_in_inalterm(d.clone()))
-            .side(L::ShieldCheck, t!("inalterm'de yönetici olarak aç"), true, move |_, _| open_in_inalterm_admin(a.clone())),
-    )
-}
-
-/// Whether the menus get a row of inalterm's own next to the terminal row (see `inalterm_row`).
-fn inalterm_row_wanted(installed: bool, chosen_terminal: bool) -> bool {
-    installed && !chosen_terminal
+    vec![with_admin_terminal(Item::action(terminal_labels().0, icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())), dir)]
 }
 
 /// The terminal rows' names: "Open in inalterm" while inalterm is rustyfiles' terminal (it replaces Windows Terminal's own row in
@@ -1188,6 +1159,50 @@ pub(crate) fn terminal_labels() -> (&'static str, &'static str) {
         return (t!("inalterm'de aç"), t!("inalterm'de yönetici olarak aç"));
     }
     (t!("Terminalde aç"), t!("Terminalde yönetici olarak aç"))
+}
+
+/// Whether the menu being opened keeps its seldom-used rows under "Show more options": not with Shift held or "Always show every
+/// command" (they ask for the long menu), nor where the programs' commands stand in the menu itself and there is no such submenu.
+fn folds_seldom(cx: &App) -> bool {
+    let s = cx.global::<crate::settings::Settings>();
+    !(shift_down() || s.menu_show_all) && s.menu.shell_submenu
+}
+
+/// Moves the rows named in `seldom` out of a menu and under its "Show more options", in the order they had. WHY: a right click on a
+/// file listed some twenty commands before Windows' own, and the few used every day were lost among them. As that submenu's
+/// `fallback` they are there at once, before the programs' commands have been read (which join them: [`with_seldom`]), and also when
+/// none come.
+fn fold_seldom(items: Vec<Item>, seldom: &[&str]) -> Vec<Item> {
+    let (under, mut kept): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|it| item_title(it).is_some_and(|t| seldom.contains(&t.as_str())));
+    if !under.is_empty()
+        && let Some(Item::Sub { items: Sub::Pending { fallback, .. }, .. }) = kept.iter_mut().find(|it| is_more(it))
+    {
+        *fallback = Some(Rc::new(under));
+    }
+    kept
+}
+
+fn is_more(it: &Item) -> bool {
+    matches!(it, Item::Sub { items: Sub::Pending { key: "more", .. }, .. })
+}
+
+/// The rows [`fold_seldom`] put under "Show more options".
+fn seldom_of(menu: &Menu) -> Option<Rc<Vec<Item>>> {
+    menu.items.iter().find_map(|it| match it {
+        Item::Sub { items: Sub::Pending { key: "more", fallback }, .. } => fallback.clone(),
+        _ => None,
+    })
+}
+
+/// The programs' commands with our own seldom-used rows above them. With none of theirs (or before they are read) the submenu shows
+/// ours by itself.
+fn with_seldom(seldom: Option<Rc<Vec<Item>>>, more: Pending) -> Pending {
+    match (seldom, more) {
+        (Some(own), Pending::Ready(theirs)) if !theirs.is_empty() => {
+            Pending::Ready(Rc::new(own.iter().cloned().chain([Item::Separator]).chain(theirs.iter().cloned()).collect()))
+        }
+        (_, more) => more,
+    }
 }
 
 /// "Geri al: Silme", or plain "Geri al" when there is nothing to undo.
@@ -2686,6 +2701,39 @@ fn tidy_separators(items: Vec<Item>) -> Vec<Item> {
 }
 
 #[cfg(test)]
+mod seldom_tests {
+    // (not `super::*`: it brings in gpui's own `test`)
+    use super::{Item, Menu, MenuIcon, Pending, Rc, Sub, fold_seldom, item_title, seldom_of, with_seldom};
+
+    fn row(name: &str) -> Item {
+        Item::action(name.to_string(), MenuIcon::None, |_, _| {})
+    }
+    fn more() -> Item {
+        Item::Sub { hint: None, mnemonic: None, label: "More".into(), icon: MenuIcon::None, items: Sub::Pending { key: "more", fallback: None }, click: None }
+    }
+    fn titles(v: &[Item]) -> Vec<String> {
+        v.iter().map(|it| item_title(it).unwrap_or_else(|| "-".into())).collect()
+    }
+
+    #[test]
+    fn seldom_rows_go_under_show_more_options_and_none_is_lost() {
+        let v = fold_seldom(vec![row("Open"), row("Tags"), Item::Separator, row("Select"), row("Compress"), more()], &["Select", "Tags"]);
+        assert_eq!(titles(&v), ["Open", "-", "Compress", "More"]);
+        let menu = Menu { quick: Vec::new(), items: v };
+        let own = seldom_of(&menu).expect("the rows are under More");
+        assert_eq!(titles(&own), ["Tags", "Select"], "in the order they had");
+        // the programs' commands join them; with none, ours stand by themselves (the submenu's fallback)
+        let Pending::Ready(all) = with_seldom(Some(own.clone()), Pending::Ready(Rc::new(vec![row("WinRAR")]))) else { panic!() };
+        assert_eq!(titles(&all), ["Tags", "Select", "-", "WinRAR"]);
+        assert!(matches!(with_seldom(Some(own.clone()), Pending::Ready(Rc::new(Vec::new()))), Pending::Ready(v) if v.is_empty()));
+        assert!(matches!(with_seldom(Some(own), Pending::Failed), Pending::Failed));
+        // nothing to move: the submenu stays as it was, held back until there is something in it
+        let plain = Menu { quick: Vec::new(), items: fold_seldom(vec![row("Open"), more()], &["Tags"]) };
+        assert!(seldom_of(&plain).is_none());
+    }
+}
+
+#[cfg(test)]
 mod terminal_tests {
     use super::can_open_terminal;
     use std::path::Path;
@@ -3515,14 +3563,6 @@ mod first_wait_tests {
 
 #[cfg(test)]
 mod shell_group_menu_tests {
-    #[test]
-    fn inalterm_gets_a_row_of_its_own_only_when_it_is_not_the_terminal() {
-        // (when it is the terminal chosen, the terminal row already is inalterm's: a second one doubled it, the user 2026-12-23)
-        assert!(super::inalterm_row_wanted(true, false));
-        assert!(!super::inalterm_row_wanted(true, true));
-        assert!(!super::inalterm_row_wanted(false, false));
-    }
-
     #[test]
     fn several_items_at_a_root_get_a_real_archive_name() {
         // issue 5380: the root has no folder name, so the stem must not be the root itself
