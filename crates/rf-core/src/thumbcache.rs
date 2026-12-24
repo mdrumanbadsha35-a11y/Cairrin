@@ -6,8 +6,9 @@
 //! What is here is pure: how the user's setting becomes a byte budget, what a tracked picture is
 //! charged, and which pictures go when the budget is exceeded.
 
-/// The budget when the user has not chosen one (what the cache always used).
-pub const DEFAULT_MB: u32 = 64;
+/// The budget when the user has not chosen one: a few thousand tiles of the usual size, so that a folder of photos stays in memory and
+/// a jump with the scrollbar lands on pictures (it was 64).
+pub const DEFAULT_MB: u32 = 256;
 /// Smallest and largest limit the setting can hold; a value outside is cut to these.
 pub const MIN_MB: u32 = 16;
 pub const MAX_MB: u32 = 2048;
@@ -94,8 +95,8 @@ mod tests {
 
     #[test]
     fn the_setting_is_cut_to_the_range_and_nothing_means_the_old_budget() {
-        assert_eq!(limit_mb(None), 64);
-        assert_eq!(budget_bytes(None), 64 * 1024 * 1024);
+        assert_eq!(limit_mb(None), 256);
+        assert_eq!(budget_bytes(None), 256 * 1024 * 1024);
         assert_eq!(limit_mb(Some(0)), MIN_MB);
         assert_eq!(limit_mb(Some(1)), MIN_MB);
         assert_eq!(limit_mb(Some(256)), 256);
@@ -108,7 +109,7 @@ mod tests {
 
     #[test]
     fn the_default_limit_is_not_written_to_the_settings() {
-        assert_eq!(setting_for(64), None);
+        assert_eq!(setting_for(256), None);
         assert_eq!(setting_for(128), Some(128));
         // a value outside the range is stored as the range's edge, never as itself
         assert_eq!(setting_for(1), Some(MIN_MB));

@@ -468,6 +468,15 @@ pub fn is_removable(path: &std::path::Path) -> bool {
     unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == 2 }
 }
 
+/// Whether every picture of a folder may be read to make its thumbnail before anyone looks at it: only on a real, built-in disk.
+///
+/// WHY NOT "FIXED": Google Drive for desktop mounts as a fixed drive and marks no file as online-only, so reading a folder there would
+/// download all of it. A disk answers whether it has a seek penalty; a drive made by a program does not. Asks the drive: not on the
+/// interface's thread.
+pub fn may_read_ahead(path: &std::path::Path) -> bool {
+    !is_network_path(path) && !is_removable(path) && seek_penalty(path).is_some()
+}
+
 /// Whether reading `path` may take seconds: a network share, a removable or optical disk, or a
 /// cloud file whose data is not on this PC (reading it downloads it). DirectLook opens such files
 /// off the UI thread.

@@ -626,13 +626,15 @@ pub struct Request {
     /// Not on the screen yet: the next tiles in the direction of the scrolling. Made only while nothing that is on the screen waits
     /// (`take_next`), and never by the quick worker, which stays free for what comes on the screen.
     pub ahead: bool,
+    /// Made for our thumbnail files alone: the picture is not handed over, the answer says `dropped` (the memory for pictures is full).
+    pub store_only: bool,
     /// When it was handed to the pool (for `Response::waited`).
     queued: std::time::Instant,
 }
 
 impl Request {
     pub fn new(key: u64, path: PathBuf, size: u32, kind: Kind) -> Self {
-        Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false, queued: std::time::Instant::now() }
+        Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false, store_only: false, queued: std::time::Instant::now() }
     }
 }
 
@@ -1039,8 +1041,8 @@ impl ThumbPool {
                             let req = take_next(&mut stack.lock(), quick_only);
                             let Some(req) = req else { break };
                             let started = std::time::Instant::now();
-                            let image = make_or_read(&req);
-                            on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: false });
+                            let image = make_or_read(&req).filter(|_| !req.store_only);
+                            on_done(Response { key: req.key, image, dropped: req.store_only, waited: started - req.queued, took: started.elapsed(), urgent: false });
                         }
                         // (not the quick worker: refreshing a kept icon can hold it as a slow handler would)
                         if !quick_only {
@@ -1080,6 +1082,7 @@ impl ThumbPool {
         let Some(i) = s.iter().position(|r| r.ahead && r.key == key) else { return };
         let mut req = s.remove(i);
         req.ahead = false;
+        req.store_only = false;
         req.queued = std::time::Instant::now();
         let quick = is_quick(&req);
         s.push(req);

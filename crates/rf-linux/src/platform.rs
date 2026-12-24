@@ -1097,6 +1097,7 @@ pub mod drives {
     pub fn is_removable(path: &Path) -> bool { volume_of(path).is_some_and(|v| v.removable) }
     pub fn slow_to_read(path: &Path) -> bool { crate::gvfs::is_mounted_path(path) || volume_of(path).is_some_and(|v| v.network || v.rotational) }
     pub fn drive_mask() -> u32 { crate::devices::mask() }
+    pub fn may_read_ahead(path: &Path) -> bool { !is_network_path(path) && !is_removable(path) && seek_penalty(path).is_some() }
     pub fn seek_penalty(path: &Path) -> Option<bool> { volume_of(path).filter(|v| !v.network).map(|v| v.rotational) }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5658,11 +5659,12 @@ pub mod thumbs {
         pub keep_icon: bool,
         /// Not on the screen yet (see rf-win's): taken only when nothing else waits.
         pub ahead: bool,
+        pub store_only: bool,
     }
 
     impl Request {
         pub fn new(key: u64, path: PathBuf, size: u32, kind: Kind) -> Self {
-            Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false }
+            Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false, store_only: false }
         }
     }
 
@@ -5716,8 +5718,8 @@ pub mod thumbs {
                             }
                         };
                         let started = std::time::Instant::now();
-                        let image = get_image(&req.path, req.fit.unwrap_or(req.size), req.kind).ok().map(Arc::new);
-                        on_done(Response { key: req.key, image, dropped: false, waited: started - queued, took: started.elapsed(), urgent: req.urgent });
+                        let image = get_image(&req.path, req.fit.unwrap_or(req.size), req.kind).ok().map(Arc::new).filter(|_| !req.store_only);
+                        on_done(Response { key: req.key, image, dropped: req.store_only, waited: started - queued, took: started.elapsed(), urgent: req.urgent });
                     }
                 });
             }
@@ -5738,7 +5740,7 @@ pub mod thumbs {
             let mut q = self.queue.0.lock();
             if let Some(i) = q.iter().position(|(r, _)| r.ahead && r.key == key) {
                 let (mut req, at) = q.remove(i);
-                req.ahead = false;
+                (req.ahead, req.store_only) = (false, false);
                 q.push((req, at));
             }
         }

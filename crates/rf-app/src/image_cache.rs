@@ -70,7 +70,7 @@ pub struct ImageCache {
     evicted: Vec<Arc<RenderImage>>,
     /// The tiles and rows whose picture failed once and was given its second try (see `retries`).
     retried: HashSet<u64>,
-    /// Pixel budget for thumbnails: Settings → Advanced → thumbnail cache (64 MB unless the user
+    /// Pixel budget for thumbnails: Settings → Advanced → thumbnail cache (256 MB unless the user
     /// chose another). By bytes, not count: a 4K screen of small tiles shows hundreds at once (a
     /// count cap would evict on-screen images every frame), large tiles cost ~300 KB each.
     budget: usize,
@@ -83,6 +83,8 @@ pub struct ImageCache {
     ahead: HashSet<u64>,
     /// The picture being asked for right now is one of those.
     asking_ahead: bool,
+    /// ... and the memory for pictures is full, so it is made for the thumbnail files alone.
+    asking_store_only: bool,
     _task: Task<()>,
     _settings_sub: Subscription,
 }
@@ -431,6 +433,7 @@ impl ImageCache {
             device_keys: std::collections::HashSet::new(),
             ahead: HashSet::new(),
             asking_ahead: false,
+            asking_store_only: false,
             _task: task,
             _settings_sub: sub,
         }
@@ -524,6 +527,7 @@ impl ImageCache {
                 let mut req = make();
                 if self.asking_ahead {
                     req.ahead = true;
+                    req.store_only = self.asking_store_only;
                     self.ahead.insert(key);
                 }
                 self.pool.request(req);
@@ -1044,6 +1048,20 @@ impl ImageCache {
         self.asking_ahead = true;
         self.thumbnail_as(dir, e, size, false, Some(box_px), cx);
         self.asking_ahead = false;
+    }
+
+    /// [`Self::thumbnail_ahead`] for the rest of the folder, the tiles nobody scrolls to yet (`FolderView::fill_step`): kept in memory
+    /// while there is room without pushing anything out, and after that only made for the thumbnail files, from which a tile is there
+    /// in a fraction of a millisecond.
+    pub fn thumbnail_fill(&mut self, dir: &Path, e: &Entry, size: u32, box_px: u32, cx: &mut Context<Self>) {
+        self.asking_store_only = self.thumb_cost + size as usize * size as usize * 8 / 3 > self.budget / 10 * 8;
+        self.thumbnail_ahead(dir, e, size, box_px, cx);
+        self.asking_store_only = false;
+    }
+
+    /// How many pictures asked for ahead are not made yet.
+    pub fn ahead_waiting(&self) -> usize {
+        self.ahead.len()
     }
 
     /// How many pictures of `px` a side may be asked for ahead while `shown` are on the screen: two screens, and never so many that

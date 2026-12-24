@@ -190,6 +190,14 @@ pub(super) fn layout(sections: &[Section], count: usize, is_pic: impl Fn(usize) 
 }
 
 impl Layout {
+    /// The width and height of the picture with this visible index; `None` for what is no picture.
+    pub fn picture_size(&self, vi: usize) -> Option<(f32, f32)> {
+        match &self.lines.get(*self.line_of.get(vi)?)?.kind {
+            LineKind::Pics { items, height } => items.iter().find(|i| i.0 == vi).map(|i| (i.2, *height)),
+            _ => None,
+        }
+    }
+
     /// The line that holds list unit `u`.
     pub fn line_at(&self, u: usize) -> usize {
         self.lines.partition_point(|l| l.first + l.units <= u).min(self.lines.len().saturating_sub(1))

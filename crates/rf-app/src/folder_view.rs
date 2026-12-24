@@ -987,6 +987,58 @@ fn location_fit_width(widest: f32) -> u16 {
     (widest + 16. + 12.).round().clamp(70., 1000.) as u16
 }
 
+/// The thumbnails of a whole folder, made outward from what is on the screen (`FolderView::fill_step`). WHY: a jump with the scrollbar
+/// goes past anything asked for ahead, and showed a screen of placeholders for a moment; a photo viewer beside it showed pictures.
+struct Fill {
+    /// What the sizes were worked out for: the listing as it is shown, and the layout's own size.
+    key: (u64, u32, u32),
+    /// The thumbnail's and its box's pixels for a visible index.
+    size_of: std::rc::Rc<dyn Fn(usize) -> Option<(u32, u32)>>,
+    /// The visible index it goes outward from, and how many it has looked at.
+    at: usize,
+    step: usize,
+    /// The photos are all asked for, and the videos' turn has come (see `fill_step`).
+    videos: bool,
+    /// The entries asked for already, with the size (a Photos row can change its height).
+    asked: HashSet<(u32, u32)>,
+}
+
+/// The `n`th index of `len` going outward from `at`: `at`, the one before it, the next one, and so on; past one end, on to the other.
+/// `None` when all were given. Pure.
+fn outward(at: usize, len: usize, n: usize) -> Option<usize> {
+    if n >= len {
+        return None;
+    }
+    let (behind, on) = (at.min(len), len - at.min(len));
+    let both = 2 * behind.min(on);
+    Some(if n < both {
+        if n % 2 == 0 { at + n / 2 } else { at - 1 - n / 2 }
+    } else if on > behind {
+        n
+    } else {
+        len - 1 - n
+    })
+}
+
+#[cfg(test)]
+mod outward_tests {
+    use super::outward;
+
+    #[test]
+    fn every_index_comes_once_and_the_nearest_first() {
+        for len in 0..12 {
+            for at in 0..=len {
+                let all: Vec<usize> = (0..).map_while(|n| outward(at, len, n)).collect();
+                let mut sorted = all.clone();
+                sorted.sort_unstable();
+                assert_eq!(sorted, (0..len).collect::<Vec<_>>(), "{at} of {len}: {all:?}");
+                let far = |i: usize| if i >= at { i - at } else { at - 1 - i };
+                assert!(all.windows(2).all(|w| far(w[0]) <= far(w[1])), "{at} of {len}: {all:?}");
+            }
+        }
+    }
+}
+
 /// Drag payload of a details-header column edge.
 #[derive(Clone)]
 struct ColumnResize;
@@ -1724,6 +1776,10 @@ pub struct FolderView {
     grid_cols: usize,
     /// The first tile the grid or the Photos layout drew last: which way the list scrolls (`ask_ahead`).
     ahead_from: usize,
+    /// The rest of the folder's thumbnails being made while nothing else is asked for.
+    fill: Option<Fill>,
+    /// The task that does it, and the listing (`generation`) it was started for.
+    fill_task: Option<(u64, Task<()>)>,
     /// Rows per column of the List filled column by column (issue 170), as drawn last; 0 when the folder is not shown so.
     list_rows: usize,
     /// The last frame showed an unfinished download's file (`.hdpart`) with its progress: the next one is drawn soon after.
@@ -2335,6 +2391,8 @@ impl FolderView {
             },
             grid_cols: 1,
             ahead_from: 0,
+            fill: None,
+            fill_task: None,
             list_rows: 0,
             parts_shown: std::cell::Cell::new(false),
             part_tick: false,
@@ -6727,24 +6785,18 @@ impl FolderView {
             out.push(div().w_full().h(unit).child(div().relative().top(-above).w_full().child(whole)).into_any_element());
         }
         if let Some(shown) = shown.filter(|_| !measuring) {
-            // each picture at the size its own line will give it
-            let sizes: std::collections::HashMap<usize, (u32, u32)> = layout
-                .lines
-                .iter()
-                .filter_map(|l| match &l.kind {
-                    photos::LineKind::Pics { items, height } => Some((items, *height)),
-                    _ => None,
-                })
-                .skip_while(|(items, _)| items.last().is_some_and(|i| i.0 + 3 * shown.len() < shown.start))
-                .take_while(|(items, _)| items.first().is_some_and(|i| i.0 < shown.end + 3 * shown.len()))
-                .flat_map(|(items, height)| {
-                    items.iter().map(move |&(vi, _, w)| {
-                        let long = (w.max(height) / 64.).ceil().max(1.) * 64.;
-                        (vi, (picture_px(step, px(long), scale), (long * scale).ceil() as u32))
-                    })
-                })
-                .collect();
-            self.ask_ahead(shown, |vi| sizes.get(&vi).copied(), cx);
+            // each picture at the size its own line gives it
+            let sizes = {
+                let layout = layout.clone();
+                std::rc::Rc::new(move |vi: usize| layout.picture_size(vi).map(|(w, h)| {
+                    let long = (w.max(h) / 64.).ceil().max(1.) * 64.;
+                    (picture_px(step, px(long), scale), (long * scale).ceil() as u32)
+                }))
+            };
+            self.ask_ahead(shown.clone(), |vi| sizes(vi), cx);
+            // (the layout is made anew as the pictures' shapes become known: its key says when)
+            let key = self.photo_layout.as_ref().map_or((0, 0), |(k, _)| (k.1 as u32 ^ (k.2 as u32) << 16, k.3 as u32));
+            self.fill_from(shown, key, || sizes, cx);
         }
         out
     }
@@ -6829,7 +6881,9 @@ impl FolderView {
         if let Some(shown) = shown.filter(|_| !measuring && matches!(style, GridStyle::Tiles | GridStyle::Cards)) {
             let box_px = (f32::from(visual_px) * window.scale_factor()).ceil() as u32;
             let end = shown.end.min(self.visible.len());
-            self.ask_ahead(shown.start.min(end)..end, |_| Some((thumb_px, box_px)), cx);
+            let shown = shown.start.min(end)..end;
+            self.ask_ahead(shown.clone(), |_| Some((thumb_px, box_px)), cx);
+            self.fill_from(shown, (thumb_px, box_px), || std::rc::Rc::new(move |_| Some((thumb_px, box_px))), cx);
         }
         out
     }
@@ -6860,6 +6914,96 @@ impl FolderView {
             }
             self.images.update(cx, |c, cx| c.thumbnail_ahead(dir, e, px, box_px, cx));
         }
+    }
+
+    /// Makes the thumbnails of the whole folder, outward from `shown`, at the size the tiles have now (`key`: the layout's). Called in
+    /// every frame of the grid and the Photos layout: it only starts the work, or tells it where the list stands now.
+    fn fill_from(&mut self, shown: std::ops::Range<usize>, key: (u32, u32), size_of: impl FnOnce() -> std::rc::Rc<dyn Fn(usize) -> Option<(u32, u32)>>, cx: &mut Context<Self>) {
+        let key = (self.view_gen, key.0, key.1);
+        match &mut self.fill {
+            Some(f) if f.key == key => {
+                if f.at.abs_diff(shown.start) > shown.len() {
+                    (f.at, f.step, f.videos) = (shown.start, 0, false);
+                } else {
+                    return;
+                }
+            }
+            old => {
+                // (the same folder with other sizes or a file more: what was asked for stays asked for)
+                let asked = old.take().filter(|f| f.key.0 == key.0).map(|f| f.asked).unwrap_or_default();
+                *old = Some(Fill { key, size_of: size_of(), at: shown.start, step: 0, videos: false, asked });
+            }
+        }
+        let generation = self.generation;
+        if self.fill_task.as_ref().is_some_and(|t| t.0 == generation) || !self.collapsed.is_empty() || !cx.global::<crate::settings::Settings>().show_thumbnails {
+            return;
+        }
+        let Some(dir) = self.location().path().map(Path::to_path_buf) else { return };
+        if rf_win::ftp::is_remote(&dir) || rf_win::sftp::is_sftp(&dir) || crate::archive_view::is_browsable_path(&dir) {
+            return;
+        }
+        // (a folder that may not be read ahead keeps its ended task: it is asked about once)
+        let task = cx.spawn(async move |this, cx| {
+            if !cx.background_executor().spawn(async move { rf_win::drives::may_read_ahead(&dir) }).await {
+                return;
+            }
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(80)).await;
+                match this.update(cx, |v, cx| v.generation == generation && v.fill_step(cx)) {
+                    Ok(true) => {}
+                    _ => break,
+                }
+            }
+            let _ = this.update(cx, |v, _| {
+                if v.generation == generation {
+                    v.fill_task = None;
+                }
+            });
+        });
+        self.fill_task = Some((generation, task));
+    }
+
+    /// Asks for the next few thumbnails of [`Fill`] once the ones asked for before are nearly made. False: all were asked for.
+    ///
+    /// The photos first, then the videos, two at a time: a video that Windows has to open can hold a worker for seconds, and with one in
+    /// every worker the photos on the screen would wait behind them.
+    fn fill_step(&mut self, cx: &mut Context<Self>) -> bool {
+        // (a step looks at so many entries at most: after a jump it passes over the ones it has)
+        const LOOKED_AT: usize = 2000;
+        let Some(videos) = self.fill.as_ref().map(|f| f.videos) else { return false };
+        let (kind, waiting, at_once) = if videos { (Category::Video, 0, 2) } else { (Category::Image, 24, 64) };
+        if self.images.read(cx).ahead_waiting() > waiting {
+            return true;
+        }
+        let Some(mut fill) = self.fill.take() else { return false };
+        let mut asked = 0;
+        let mut more = false;
+        for looked in 0.. {
+            if asked == at_once || looked == LOOKED_AT {
+                more = true;
+                break;
+            }
+            let Some(vi) = outward(fill.at, self.visible.len(), fill.step) else {
+                // (once more from the start for the videos)
+                if !fill.videos {
+                    (fill.videos, fill.step, more) = (true, 0, true);
+                }
+                break;
+            };
+            fill.step += 1;
+            let Some(&ei) = self.visible.get(vi) else { continue };
+            let e = &self.entries[ei as usize];
+            if icons::category(e) != kind || !icons::has_sure_thumbnail(e) {
+                continue;
+            }
+            let (Some((px, box_px)), Some(dir)) = ((fill.size_of)(vi), self.parent_of(ei)) else { continue };
+            if fill.asked.insert((ei, px)) {
+                self.images.update(cx, |c, cx| c.thumbnail_fill(dir, e, px, box_px, cx));
+                asked += 1;
+            }
+        }
+        self.fill = Some(fill);
+        more
     }
 
     /// One tile of the grid, in any of its looks, for the visible index `vi` (`part`: the slice of its row in the grouped Grid).
