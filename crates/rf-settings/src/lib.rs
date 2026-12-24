@@ -1186,6 +1186,9 @@ pub struct Settings {
     pub sidebar_open: bool,
     /// The sidebar as a narrow strip of icons (drag it narrow to get there).
     pub sidebar_rail: bool,
+    /// The strip opens to the full sidebar, over the content, while the pointer rests on it. Off: it stays narrow and the name of the
+    /// icon under the pointer shows beside it (whoever chose a narrow sidebar had half the page covered on the way to an icon).
+    pub sidebar_rail_opens: bool,
     /// Pane widths (drag the pane edge to resize).
     pub sidebar_width: f32,
     /// Width used only while the Windows File Explorer look is enabled.
@@ -2475,6 +2478,7 @@ impl Default for Settings {
             dialog_placement: DialogPlacement::default(),
             sidebar_open: true,
             sidebar_rail: false,
+            sidebar_rail_opens: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_text_percent: 0,
             sidebar_compact: false,

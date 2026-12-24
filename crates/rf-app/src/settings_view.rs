@@ -3508,8 +3508,15 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::PanelLeft,
             t!("Kenar çubuğu simge şeridi"),
-            Some(t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.")),
+            Some(t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür. Kenarını sürükleyerek de değiştirebilirsiniz.")),
             sw("sidebar-rail", p, s.sidebar_rail, |s, v| s.sidebar_rail = v),
+        )),
+        (ag(AppearanceGroup::Sidebar), card(
+            p,
+            L::PanelLeftOpen,
+            t!("Simge şeridi üstüne gelince açılsın"),
+            Some(t!("Kapalıyken şerit dar kalır ve yalnızca üstünde durduğunuz öğenin adı görünür.")),
+            sw("sidebar-rail-opens", p, s.sidebar_rail_opens, |s, v| s.sidebar_rail_opens = v),
         )),
         (ag(AppearanceGroup::Files), card(
             p,
@@ -7590,7 +7597,7 @@ mod search_tests {
             crate::i18n::set(lang);
             let entry = Found {
                 title: crate::t!("Kenar çubuğu simge şeridi").into(),
-                desc: Some(crate::t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.").into()),
+                desc: Some(crate::t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür. Kenarını sürükleyerek de değiştirebilirsiniz.").into()),
                 sub: Sub::AppearanceSidebar,
                 expander: None,
             };

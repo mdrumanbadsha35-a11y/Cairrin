@@ -72,6 +72,7 @@ mod layout_panel;
 mod git_ui;
 mod prompt;
 mod text_menu;
+mod glide_light;
 mod hover_tip;
 mod prop_chooser;
 mod hash_panel;

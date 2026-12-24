@@ -964,6 +964,12 @@ pub struct Workspace {
     rail_peek_open: bool,
     rail_peek_closing: bool,
     rail_peek_serial: u64,
+    /// The name beside the rail's icon under the pointer, while the rail does not open (`Settings::sidebar_rail_opens`).
+    rail_tip: Option<crate::glide_light::Name>,
+    /// The light under the pointer in the sidebar, and in the sidebar that comes out of the rail.
+    side_light: [crate::glide_light::SharedLight; 2],
+    /// The sidebar being built is the one that comes out of the rail.
+    in_rail_peek: bool,
     /// The pointer is on the rail, and where it has been resting: the full sidebar opens only once it rests there (the Dock's rule,
     /// `rf_win::dock::thin::Intent`), not for a pointer passing over the rail on its way to the list.
     rail_hovering: bool,
@@ -2775,6 +2781,7 @@ impl Workspace {
                     this.rail_peek = [false; 2];
                     this.rail_peek_open = false;
                     this.rail_peek_closing = false;
+                    this.rail_tip = None;
                 }
             }
             this.sidebar_open = s.sidebar_open;
@@ -2911,6 +2918,9 @@ impl Workspace {
             rail_peek_open: false,
             rail_peek_closing: false,
             rail_peek_serial: 0,
+            rail_tip: None,
+            side_light: Default::default(),
+            in_rail_peek: false,
             rail_hovering: false,
             rail_intent: rf_win::dock::thin::Intent::default(),
             preview_w: prefs.preview_width.clamp(PREVIEW_MIN, PREVIEW_MAX),
@@ -8777,6 +8787,8 @@ impl Workspace {
             rows.len() - 1
         };
         let kb_ringed = self.sidebar_kb_ring == Some(kb_ix);
+        let light_key = id.clone();
+        let tip = (rail && !cx.global::<crate::settings::Settings>().sidebar_rail_opens).then(|| (id.clone(), SharedString::from(label.clone())));
         h_flex()
             .id(id)
             // (a place the screen reader reads by its name, the open one selected)
@@ -8808,7 +8820,28 @@ impl Workspace {
                 d.child(crate::glass::lens_stand_in(p.dark, if extra_compact { row_h } else { 32. }))
             })
             .when_some(lens_key, |d, key| d.child(crate::glass::lens_probe(crate::glass::SLOT_SIDEBAR, key)))
-            .when(!active, |d| d.hover(|s| s.bg(p.hover)))
+            // (a layer of its own over the row: the bin's row listens for the pointer already, and an element does so once)
+            .when_some(tip, |d, (row, name)| {
+                let place = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+                let seen = place.clone();
+                d.child(
+                    div()
+                        .id("rail-tip")
+                        .absolute()
+                        .inset_0()
+                        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                            if *over {
+                                this.rail_tip = Some(crate::glide_light::Name::arrive(this.rail_tip.take(), row.clone(), name.clone(), place.get()));
+                            } else if let Some(tip) = this.rail_tip.as_mut().filter(|t| t.key == row) {
+                                // (the next row may have been entered first: the name is on its way there)
+                                tip.leave();
+                            }
+                            cx.notify();
+                        }))
+                        .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| ()).absolute().inset_0()),
+                )
+            })
+            .when(!active, |d| d.child(crate::glide_light::spot(&self.side_light[usize::from(self.in_rail_peek)], light_key, if self.sidebar_lens { crate::glass::row_radius(32.) } else { theme::RADIUS_SM })))
             .child(
                 div()
                     .relative()
@@ -9858,6 +9891,8 @@ impl Workspace {
             .w(px(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }))
             .h_full()
             .when(explorer_look, |d| d.bg(p.sidebar_bg))
+            // (first: the rows lie over it)
+            .child(crate::glide_light::light(&self.side_light[usize::from(self.in_rail_peek)], p.hover))
             .child(
                 v_flex()
                     .relative()
@@ -10612,6 +10647,41 @@ impl Workspace {
         self.rail_peek[0] = true;
         cx.notify();
     }
+}
+
+/// The name of the rail's icon under the pointer, beside its row. In one place for every icon and without a tooltip's wait: going down
+/// the rail the names are read like a list. It comes out of the first icon, travels with the light from one to the next, and fades away
+/// when the pointer leaves the rail.
+fn rail_name(name: &crate::glide_light::Name, p: &Palette) -> AnyElement {
+    const H: f32 = 30.;
+    const SLIDE: f32 = 10.;
+    let rtl = gpui::layout_rtl();
+    let (middle, shown) = name.place();
+    let y = middle - px(H / 2.);
+    let gap = px(10. - SLIDE * (1. - shown));
+    let card = div()
+        .id("rail-name")
+        .role(Role::Tooltip)
+        .h(px(H))
+        .max_w(px(320.))
+        .px_3()
+        .flex()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(Hsla { a: 1., ..p.card_bg })
+        .border_1()
+        .border_color(p.border)
+        .shadow_md()
+        .text_sm()
+        .text_color(p.text)
+        .opacity(shown)
+        .child(div().min_w_0().truncate().child(name.text.clone()));
+    let at = if rtl {
+        anchored().anchor(Anchor::TopRight).position(point(name.row.left() - gap, y))
+    } else {
+        anchored().position(point(name.row.right() + gap, y))
+    };
+    deferred(at.child(card)).with_priority(1).into_any_element()
 }
 
 fn rail_peek_width(full: f32, shown: f32) -> f32 {
@@ -11911,7 +11981,18 @@ impl Render for Workspace {
         self.assign_settings_lens(plan.settings_owner, cx);
         // The full sidebar over the content, while the pointer is on the rail or on it. It comes out of the rail on a SPRING and goes
         // back in quickly: until then it was there, or not, from one frame to the next.
-        let peek_wanted = show_sidebar && self.sidebar_rail && (self.rail_peek[0] || self.rail_peek[1]);
+        let rail_opens = cx.global::<crate::settings::Settings>().sidebar_rail_opens;
+        let peek_wanted = show_sidebar && self.sidebar_rail && rail_opens && (self.rail_peek[0] || self.rail_peek[1]);
+        let still = cx.reduce_motion() || !crate::settings::animations();
+        let rail_tip = self.rail_tip.as_mut().filter(|_| show_sidebar && self.sidebar_rail && !rail_opens).map(|name| {
+            if name.frame(std::time::Instant::now(), still) {
+                window.request_animation_frame();
+            }
+            rail_name(name, &p)
+        });
+        if self.rail_tip.as_ref().is_some_and(|n| n.gone()) {
+            self.rail_tip = None;
+        }
         if peek_wanted != self.rail_peek_open {
             self.rail_peek_open = peek_wanted;
             if peek_wanted {
@@ -11941,8 +12022,10 @@ impl Render for Workspace {
         let peek = (peek_wanted || self.rail_peek_closing).then(|| {
             self.sidebar_rail = false;
             self.set_tree_peek(true);
+            self.in_rail_peek = true;
             let full = self.render_sidebar(&p, cx);
             self.set_tree_peek(false);
+            self.in_rail_peek = false;
             self.sidebar_rail = true;
             let (full_w, opening, serial) = (self.sidebar_w, peek_wanted, self.rail_peek_serial);
             let rtl = gpui::layout_rtl();
@@ -12668,7 +12751,7 @@ impl Render for Workspace {
                             // the rail (on its way from the window's edge to the list, in an Open/Save dialog that starts with the rail)
                             // opened it and covered the files; the Dock had the same fault and the same cure (5 units, 50 ms)
                             .on_hover(cx.listener(|this, h: &bool, window, cx| {
-                                if !this.sidebar_rail {
+                                if !this.sidebar_rail || !cx.global::<crate::settings::Settings>().sidebar_rail_opens {
                                     return;
                                 }
                                 this.rail_hovering = *h;
@@ -12712,6 +12795,7 @@ impl Render for Workspace {
                             }))
                             // drawn after the list and the preview, so it lies over them
                             .children(peek.map(|d| deferred(d).with_priority(1)))
+                            .children(rail_tip)
                     }))
                     .child({
                         let content_card = div()

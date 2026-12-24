@@ -3361,7 +3361,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Çıkarılabilir sürücüler", "Removable drives"),
     ("Ağ sürücüleri", "Network drives"),
     ("Kenar çubuğu simge şeridi", "Sidebar icon rail"),
-    ("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.", "When on, collapses the sidebar into a narrow icon rail that slides out on hover. You can also drag its edge to switch."),
+    ("Açıkken kenar çubuğu dar bir simge şeridine dönüşür. Kenarını sürükleyerek de değiştirebilirsiniz.", "When on, the sidebar becomes a narrow icon rail. You can also change this by dragging its edge."),
+    ("Simge şeridi üstüne gelince açılsın", "Open the icon rail on hover"),
+    ("Kapalıyken şerit dar kalır ve yalnızca üstünde durduğunuz öğenin adı görünür.", "When off, the rail stays narrow and only the name of the item under the pointer shows."),
     // the shared crates' own texts (rf-archive, rf-win, rf-core), through their `tr` (issue 1225)
     ("Desteklenmeyen arşiv türü", "Unsupported archive type"),
     ("Arşiv güncellenemedi: {path}", "Could not update the archive: {path}"),
