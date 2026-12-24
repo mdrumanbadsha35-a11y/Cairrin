@@ -5656,11 +5656,13 @@ pub mod thumbs {
         pub urgent: bool,
         pub fit: Option<u32>,
         pub keep_icon: bool,
+        /// Not on the screen yet (see rf-win's): taken only when nothing else waits.
+        pub ahead: bool,
     }
 
     impl Request {
         pub fn new(key: u64, path: PathBuf, size: u32, kind: Kind) -> Self {
-            Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false }
+            Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false }
         }
     }
 
@@ -5704,8 +5706,11 @@ pub mod thumbs {
                                 if let Some(i) = q.iter().rposition(|(r, _)| r.urgent) {
                                     break q.remove(i);
                                 }
-                                if let Some(x) = q.pop() {
-                                    break x;
+                                if let Some(i) = q.iter().rposition(|(r, _)| !r.ahead) {
+                                    break q.remove(i);
+                                }
+                                if !q.is_empty() {
+                                    break q.remove(0);
                                 }
                                 queue.1.wait(&mut q);
                             }
@@ -5726,6 +5731,15 @@ pub mod thumbs {
             self.queue.1.notify_one();
             for (d, at) in dropped {
                 (self.on_done)(Response { key: d.key, image: None, dropped: true, waited: at.elapsed(), took: Duration::ZERO, urgent: d.urgent });
+            }
+        }
+        /// A picture asked for ahead of the scrolling is on the screen now.
+        pub fn promote(&self, key: u64) {
+            let mut q = self.queue.0.lock();
+            if let Some(i) = q.iter().position(|(r, _)| r.ahead && r.key == key) {
+                let (mut req, at) = q.remove(i);
+                req.ahead = false;
+                q.push((req, at));
             }
         }
         pub fn clear(&self) { self.queue.0.lock().clear(); }

@@ -79,6 +79,10 @@ pub struct ImageCache {
     /// The keys of the pictures of a phone's items asked for so far ([`Self::device_thumb`]): the ones that failed are asked again
     /// after the folder is read again ([`Self::retry_failed_device_thumbs`]).
     device_keys: std::collections::HashSet<u64>,
+    /// The pictures asked for ahead of the scrolling ([`Self::thumbnail_ahead`]) that are not made yet and not on the screen yet.
+    ahead: HashSet<u64>,
+    /// The picture being asked for right now is one of those.
+    asking_ahead: bool,
     _task: Task<()>,
     _settings_sub: Subscription,
 }
@@ -326,7 +330,9 @@ impl ImageCache {
 
     fn make(foreground: bool, cx: &mut Context<Self>) -> Self {
         let (tx, mut rx) = mpsc::unbounded::<Response>();
-        let workers = std::thread::available_parallelism().map(|n| (n.get() / 4).clamp(2, 4)).unwrap_or(2);
+        // Half of the threads, up to eight. They run at the lowest priority, so they take only what nothing else wants. (It was a
+        // quarter, up to four, from the time when a picture was a whole decode: a camera's own preview is mostly waiting for the disk.)
+        let workers = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(2, 8)).unwrap_or(2);
         // video thumbnails from our own engine (rf-win does not know it; see video_thumb.rs)
         crate::video_thumb::register();
         let pool = ThumbPool::with_priority(workers, foreground, move |r| {
@@ -340,7 +346,10 @@ impl ImageCache {
                 }
                 let ok = this
                     .update(cx, |c, cx| {
+                        // (a picture that is not on the screen yet changes nothing there: no new frame for it)
+                        let mut on_screen = false;
                         for r in batch {
+                            on_screen |= !c.ahead.remove(&r.key);
                             crate::preview_trace::pool_answer(r.urgent, r.dropped, r.image.is_some(), r.waited, r.took);
                             if r.dropped {
                                 c.map.remove(&r.key);
@@ -385,7 +394,9 @@ impl ImageCache {
                         }
                         c.evict_over_budget();
                         c.release_evicted(cx);
-                        cx.notify();
+                        if on_screen {
+                            cx.notify();
+                        }
                     })
                     .is_ok();
                 if !ok {
@@ -418,6 +429,8 @@ impl ImageCache {
             budget: crate::thumb_cache::budget(cx),
             stats,
             device_keys: std::collections::HashSet::new(),
+            ahead: HashSet::new(),
+            asking_ahead: false,
             _task: task,
             _settings_sub: sub,
         }
@@ -486,6 +499,11 @@ impl ImageCache {
         }
         match self.map.get(&key) {
             Some(Slot::Ready(img)) => Some(img.clone()),
+            // (asked for ahead, and on the screen now)
+            Some(Slot::Pending) if !self.asking_ahead && self.ahead.remove(&key) => {
+                self.pool.promote(key);
+                None
+            }
             Some(Slot::Pending) | Some(Slot::Failed) | Some(Slot::FailedAt(_)) => None,
             None if !is_thumb && let Some(img) = shared_icon(key) => {
                 self.map.insert(key, Slot::Ready(img.clone()));
@@ -503,7 +521,12 @@ impl ImageCache {
             }
             None => {
                 self.map.insert(key, Slot::Pending);
-                self.pool.request(make());
+                let mut req = make();
+                if self.asking_ahead {
+                    req.ahead = true;
+                    self.ahead.insert(key);
+                }
+                self.pool.request(req);
                 None
             }
         }
@@ -1015,6 +1038,21 @@ impl ImageCache {
         self.thumbnail_as(dir, e, size, false, Some(box_px), cx)
     }
 
+    /// [`Self::thumbnail_fit`] for a tile that will be on the screen soon: made when nothing on the screen waits, so that it is there
+    /// when the list has scrolled to it. The same key, so the tile finds it.
+    pub fn thumbnail_ahead(&mut self, dir: &Path, e: &Entry, size: u32, box_px: u32, cx: &mut Context<Self>) {
+        self.asking_ahead = true;
+        self.thumbnail_as(dir, e, size, false, Some(box_px), cx);
+        self.asking_ahead = false;
+    }
+
+    /// How many pictures of `px` a side may be asked for ahead while `shown` are on the screen: two screens, and never so many that
+    /// they and the screen take more than half of the memory for pictures. More would push out the ones just made, and every frame
+    /// would ask for them again.
+    pub fn room_ahead(&self, shown: usize, px: u32) -> usize {
+        room_ahead(self.budget, shown, px)
+    }
+
     /// The picture the user is looking at right now (the preview pane's, Quick Look's): made by the pool's urgent lane,
     /// at normal priority and not behind the list's own tiles. The list's tiles use `thumbnail`.
     pub fn pane_picture(&mut self, dir: &Path, e: &Entry, size: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
@@ -1134,6 +1172,7 @@ impl ImageCache {
 
     pub fn cancel_pending(&mut self) {
         self.pool.clear();
+        self.ahead.clear();
         let map = &mut self.map;
         map.retain(|_, s| !matches!(s, Slot::Pending));
         let mut freed = 0;
@@ -1602,5 +1641,30 @@ mod tests {
         assert!(super::onedrive_folder_colour(8) && super::onedrive_folder_colour(67));
         assert!(!super::onedrive_folder_colour(7) && !super::onedrive_folder_colour(0), "the stamps");
         assert!(!super::onedrive_folder_colour(68), "the Microsoft 365 logo");
+    }
+}
+
+/// See [`ImageCache::room_ahead`]. Pure.
+fn room_ahead(budget: usize, shown: usize, px: u32) -> usize {
+    // (a photo is 3:2: two thirds of the square, 4 bytes a pixel)
+    let one = (px as usize * px as usize * 8 / 3).max(1);
+    (budget / 2 / one).saturating_sub(shown).min(shown * 2)
+}
+
+#[cfg(test)]
+mod ahead_tests {
+    use super::room_ahead;
+
+    #[test]
+    fn what_is_made_ahead_never_pushes_out_what_is_on_the_screen() {
+        const MB: usize = 1 << 20;
+        assert_eq!(room_ahead(64 * MB, 40, 192), 80, "two screens of ordinary tiles");
+        // the largest tiles: the screen takes half of the memory already
+        assert_eq!(room_ahead(64 * MB, 12, 1024), 0);
+        for (shown, px) in [(200, 64), (40, 256), (12, 512), (4, 1024)] {
+            let all = (shown + room_ahead(64 * MB, shown, px)) * (px as usize * px as usize * 8 / 3);
+            assert!(room_ahead(64 * MB, shown, px) == 0 || all <= 32 * MB, "{shown} of {px} px");
+        }
+        assert_eq!(room_ahead(64 * MB, 0, 192), 0);
     }
 }

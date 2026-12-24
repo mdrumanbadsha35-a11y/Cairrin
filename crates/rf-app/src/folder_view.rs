@@ -1722,6 +1722,8 @@ pub struct FolderView {
     pub(crate) images: Entity<ImageCache>,
     pub view_mode: ViewMode,
     grid_cols: usize,
+    /// The first tile the grid or the Photos layout drew last: which way the list scrolls (`ask_ahead`).
+    ahead_from: usize,
     /// Rows per column of the List filled column by column (issue 170), as drawn last; 0 when the folder is not shown so.
     list_rows: usize,
     /// The last frame showed an unfinished download's file (`.hdpart`) with its progress: the next one is drawn soon after.
@@ -2332,6 +2334,7 @@ impl FolderView {
                 crate::settings::DefaultView::Columns => ViewMode::Columns,
             },
             grid_cols: 1,
+            ahead_from: 0,
             list_rows: 0,
             parts_shown: std::cell::Cell::new(false),
             part_tick: false,
@@ -6663,6 +6666,8 @@ impl FolderView {
         let unit = px(photos::UNIT);
         let mut out = Vec::with_capacity(range.len());
         let mut drawn = None;
+        let measuring = range == (0..1);
+        let mut shown: Option<std::ops::Range<usize>> = None;
         let mut g = GridCellCtx {
             hover_select,
             p,
@@ -6695,6 +6700,7 @@ impl FolderView {
                 photos::LineKind::Pics { items, height } => {
                     let mut r = div().relative().w_full().h(unit * line.units as f32);
                     for &(vi, x, w) in items {
+                        shown = Some(shown.map_or(vi..vi + 1, |s| s.start.min(vi)..s.end.max(vi + 1)));
                         // the thumbnail is asked for in steps of 64 px of the cell's long side, so a row that grows or shrinks a little
                         // as shapes become known does not ask for every picture again
                         let long = (w.max(*height) / 64.).ceil().max(1.) * 64.;
@@ -6719,6 +6725,26 @@ impl FolderView {
                 }
             };
             out.push(div().w_full().h(unit).child(div().relative().top(-above).w_full().child(whole)).into_any_element());
+        }
+        if let Some(shown) = shown.filter(|_| !measuring) {
+            // each picture at the size its own line will give it
+            let sizes: std::collections::HashMap<usize, (u32, u32)> = layout
+                .lines
+                .iter()
+                .filter_map(|l| match &l.kind {
+                    photos::LineKind::Pics { items, height } => Some((items, *height)),
+                    _ => None,
+                })
+                .skip_while(|(items, _)| items.last().is_some_and(|i| i.0 + 3 * shown.len() < shown.start))
+                .take_while(|(items, _)| items.first().is_some_and(|i| i.0 < shown.end + 3 * shown.len()))
+                .flat_map(|(items, height)| {
+                    items.iter().map(move |&(vi, _, w)| {
+                        let long = (w.max(height) / 64.).ceil().max(1.) * 64.;
+                        (vi, (picture_px(step, px(long), scale), (long * scale).ceil() as u32))
+                    })
+                })
+                .collect();
+            self.ask_ahead(shown, |vi| sizes.get(&vi).copied(), cx);
         }
         out
     }
@@ -6755,6 +6781,9 @@ impl FolderView {
         let mut g = GridCellCtx { hover_select, p, tile_w, row_h, thumb_px, style, visual_px, ext, renamed, hover: p.hover, compare_marks, heat_now: cx.global::<crate::settings::Settings>().heatmap.then(now_ms), a11y: window.is_a11y_active() };
         // the row of tiles (by its first tile) that the lines above have drawn already
         let mut drawn = None;
+        // (the list measures its first line in every frame, wherever it stands: that is not a scroll to the top)
+        let measuring = range == (0..1);
+        let mut shown: Option<std::ops::Range<usize>> = None;
         for row in range {
             // (start, how many, the slice of the row) in the grouped Grid; a whole row of `cols` otherwise
             let (start, len, part) = match units.as_ref().map(|u| u.0.get(row).cloned()) {
@@ -6776,6 +6805,7 @@ impl FolderView {
                 continue;
             }
             drawn = Some(start);
+            shown = Some(shown.map_or(start..start + len, |s| s.start.min(start)..s.end.max(start + len)));
             // Settings → "Alternating row colors", in the List look: every other line of tiles. `start / cols` is the line's number
             // in the ungrouped grid and goes up by one per line inside a group, so the shading does not move when the list scrolls.
             let (striped, hover) = list_line(&p, style == GridStyle::List && alternating, (start / cols) % 2 == 1);
@@ -6796,7 +6826,40 @@ impl FolderView {
                 Some(part) => out.push(div().w_full().h(slice_h).child(div().relative().top(-(slice_h * part as f32)).w_full().child(r)).into_any_element()),
             }
         }
+        if let Some(shown) = shown.filter(|_| !measuring && matches!(style, GridStyle::Tiles | GridStyle::Cards)) {
+            let box_px = (f32::from(visual_px) * window.scale_factor()).ceil() as u32;
+            let end = shown.end.min(self.visible.len());
+            self.ask_ahead(shown.start.min(end)..end, |_| Some((thumb_px, box_px)), cx);
+        }
         out
+    }
+
+    /// Asks for the pictures of the tiles the list will scroll to next, so that they are made by then: up to two screens of them, in the
+    /// direction it scrolled last (down in a folder just opened). `shown`: the visible indices drawn in this frame. `size_of`: the
+    /// thumbnail's and its box's pixels for a visible index, as its tile will ask. Pictures only: a video or a document can hold a
+    /// worker for long.
+    fn ask_ahead(&mut self, shown: std::ops::Range<usize>, size_of: impl Fn(usize) -> Option<(u32, u32)>, cx: &mut Context<Self>) {
+        let up = shown.start < self.ahead_from;
+        self.ahead_from = shown.start;
+        // (with a group folded the next visible index may be one that is not drawn at all)
+        if shown.is_empty() || !self.collapsed.is_empty() || !cx.global::<crate::settings::Settings>().show_thumbnails {
+            return;
+        }
+        let Some((px, _)) = size_of(shown.start) else { return };
+        let room = self.images.read(cx).room_ahead(shown.len(), px);
+        for n in 0..room {
+            let vi = if up { shown.start.checked_sub(n + 1) } else { Some(shown.end + n) };
+            let Some(&ei) = vi.and_then(|vi| self.visible.get(vi)) else { break };
+            let e = &self.entries[ei as usize];
+            if icons::category(e) != Category::Image || !icons::has_sure_thumbnail(e) {
+                continue;
+            }
+            let (Some((px, box_px)), Some(dir)) = (vi.and_then(&size_of), self.parent_of(ei)) else { continue };
+            if rf_win::ftp::is_remote(dir) || rf_win::sftp::is_sftp(dir) {
+                return;
+            }
+            self.images.update(cx, |c, cx| c.thumbnail_ahead(dir, e, px, box_px, cx));
+        }
     }
 
     /// One tile of the grid, in any of its looks, for the visible index `vi` (`part`: the slice of its row in the grouped Grid).

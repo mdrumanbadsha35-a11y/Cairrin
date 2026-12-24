@@ -623,13 +623,16 @@ pub struct Request {
     pub fit: Option<u32>,
     /// A per-file icon (a shortcut's, a program's, a `.url`'s) that may be kept in our thumbnail files (`make_or_read`).
     pub keep_icon: bool,
+    /// Not on the screen yet: the next tiles in the direction of the scrolling. Made only while nothing that is on the screen waits
+    /// (`take_next`), and never by the quick worker, which stays free for what comes on the screen.
+    pub ahead: bool,
     /// When it was handed to the pool (for `Response::waited`).
     queued: std::time::Instant,
 }
 
 impl Request {
     pub fn new(key: u64, path: PathBuf, size: u32, kind: Kind) -> Self {
-        Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, queued: std::time::Instant::now() }
+        Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, ahead: false, queued: std::time::Instant::now() }
     }
 }
 
@@ -943,7 +946,8 @@ const ONE_FRAME: std::time::Duration = std::time::Duration::from_millis(12);
 /// scrolled to ahead of what was scrolled past, but a frame asks for its tiles top to bottom, and
 /// taken newest first they filled a freshly opened folder from the bottom row up (#2396).
 fn take_next(stack: &mut Vec<Request>, quick_only: bool) -> Option<Request> {
-    let i = next_index(stack, |r| r.queued, |r| !quick_only || is_quick(r))?;
+    let i = next_index(stack, |r| r.queued, |r| !r.ahead && (!quick_only || is_quick(r)));
+    let i = i.or_else(|| if quick_only { None } else { next_index(stack, |r| r.queued, |r| r.ahead) })?;
     Some(stack.remove(i))
 }
 
@@ -1053,7 +1057,7 @@ impl ThumbPool {
         if req.urgent {
             return self.request_urgent(req);
         }
-        let quick = is_quick(&req);
+        let (quick, ahead) = (is_quick(&req), req.ahead);
         let mut s = self.stack.lock();
         // Bound the backlog: drop the oldest (scrolled-away) requests.
         let dropped: Vec<Request> = if s.len() > 512 { s.drain(0..256).collect() } else { Vec::new() };
@@ -1064,6 +1068,23 @@ impl ThumbPool {
             (self.on_done)(Response { key: d.key, image: None, dropped: true, waited: d.queued.elapsed(), took: std::time::Duration::ZERO, urgent: d.urgent });
         }
         let _ = self.wake.send(());
+        if quick && !ahead {
+            let _ = self.wake_quick.send(());
+        }
+    }
+
+    /// A picture asked for ahead of the scrolling is on the screen now: it takes its place among this frame's. Nothing happens when it
+    /// is being made already.
+    pub fn promote(&self, key: u64) {
+        let mut s = self.stack.lock();
+        let Some(i) = s.iter().position(|r| r.ahead && r.key == key) else { return };
+        let mut req = s.remove(i);
+        req.ahead = false;
+        req.queued = std::time::Instant::now();
+        let quick = is_quick(&req);
+        s.push(req);
+        drop(s);
+        // (its own wake was sent when it was asked for; the quick worker had none for it)
         if quick {
             let _ = self.wake_quick.send(());
         }
@@ -1110,6 +1131,23 @@ mod tests {
         assert_eq!(super::next_index(&timed, |x| x.0, |x| x.1), Some(2));
         assert_eq!(super::next_index(&timed[..2], |x| x.0, |x| x.1), Some(0), "an older frame still serves");
         assert_eq!(super::next_index(&timed[1..2], |x| x.0, |x| x.1), None, "nothing quick is waiting");
+    }
+
+    /// What is on the screen is served before what was asked ahead of the scrolling, however new that is, and the quick worker leaves
+    /// the pictures ahead alone.
+    #[test]
+    fn pictures_ahead_wait_for_the_ones_on_the_screen() {
+        use super::{Kind, Request, take_next};
+        let ask = |key, ahead| {
+            let mut r = Request::new(key, std::path::PathBuf::from("a.jpg"), 64, Kind::Thumbnail);
+            r.ahead = ahead;
+            r
+        };
+        let mut stack = vec![ask(1, false), ask(2, true), ask(3, true), ask(4, false)];
+        let mut next = |quick| take_next(&mut stack, quick).map(|r| r.key);
+        assert_eq!([next(false), next(true)], [Some(1), Some(4)]);
+        assert_eq!(next(true), None, "the quick worker takes none of them");
+        assert_eq!([next(false), next(false), next(false)], [Some(2), Some(3), None], "in the order they were asked");
     }
 
     #[test]
