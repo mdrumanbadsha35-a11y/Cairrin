@@ -154,6 +154,7 @@ mod recycle_text;
 mod recycle_view;
 mod relaunch;
 mod rtl;
+mod wheel_glide;
 mod whats_new;
 pub(crate) mod toolbar_layout;
 mod theme;

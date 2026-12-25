@@ -41,11 +41,12 @@ pub struct Scrollbar {
     mode: ScrollbarMode,
     viewport: Viewport,
     classic: Option<&'static scroll::Classic>,
+    pulled: Pixels,
 }
 
 impl Scrollbar {
     pub fn vertical(id: impl Into<ElementId>, handle: &ScrollHandle, mode: ScrollbarMode) -> Self {
-        Self { id: id.into(), handle: handle.clone(), axis: Axis::Vertical, mode, viewport: Viewport::Handle, classic: None }
+        Self { id: id.into(), handle: handle.clone(), axis: Axis::Vertical, mode, viewport: Viewport::Handle, classic: None, pulled: px(0.) }
     }
 
     pub fn horizontal(id: impl Into<ElementId>, handle: &ScrollHandle, mode: ScrollbarMode) -> Self {
@@ -59,6 +60,13 @@ impl Scrollbar {
     /// The sidebar's track can span pinned rows above the scrolling tree.
     pub fn in_layout(mut self) -> Self {
         self.viewport = Viewport::Layout;
+        self
+    }
+
+    /// The list is `up` from its place, past its end (below 0: down from it). The bar keeps its own place, and its thumb gives a little
+    /// against the end it stands at.
+    pub fn pulled(mut self, up: Pixels) -> Self {
+        self.pulled = up;
         self
     }
 
@@ -148,7 +156,8 @@ impl Element for Scrollbar {
             let state = slot.get_or_insert_default();
             state.activity.get().needs_track(self.mode, offset).then(|| Rc::clone(state))
         })?;
-        let bounds = self.handle.bounds();
+        let mut bounds = self.handle.bounds();
+        bounds.origin.y += self.pulled;
         let track = self.track(bounds, layout);
         let inset = if self.classic.is_some() { scroll::CLASSIC_INSET } else { scroll::INSET };
         let Some(thumb) = Thumb::new(track, self.axis, bounds.size.along(self.axis), extent, offset, inset) else {
@@ -157,6 +166,7 @@ impl Element for Scrollbar {
             state.activity.set(Activity::default());
             return None;
         };
+        let thumb = thumb.pressed(self.pulled);
         let hit = window.insert_hitbox(track, HitboxBehavior::Normal);
         Some(BarLayout { state, hit, thumb, offset })
     }
@@ -194,6 +204,16 @@ impl Thumb {
         let start = track.origin.along(axis) + inset;
         let position = start + travel * (-offset / extent).clamp(0., 1.);
         Some(Self { axis, start, position, length: span - inset * 2., travel, extent })
+    }
+
+    /// The thumb of a list pulled past its end by `by` (below 0: past its beginning): shorter, with its far edge where it was.
+    fn pressed(mut self, by: Pixels) -> Self {
+        let less = (by.abs() * 0.25).min(self.length * 0.4);
+        self.length -= less;
+        if by > px(0.) {
+            self.position += less;
+        }
+        self
     }
 
     pub(crate) fn bounds(self, track: Bounds<Pixels>, width: Pixels, classic: bool) -> Bounds<Pixels> {
@@ -563,5 +583,16 @@ mod tests {
         assert!(fade.since.is_none());
         assert_eq!(fade.sample(true, midway, false), 1.);
         assert!(fade.since.is_none());
+    }
+
+    #[test]
+    fn a_list_past_its_end_presses_the_thumb_against_it() {
+        let track = Bounds::new(point(px(0.), px(0.)), size(px(12.), px(400.)));
+        let at_end = Thumb::new(track, Axis::Vertical, px(400.), px(1200.), px(-1200.), px(0.)).unwrap();
+        let pressed = at_end.pressed(px(40.));
+        assert_eq!(pressed.position + pressed.length, at_end.position + at_end.length, "its lower edge stays");
+        assert_eq!(pressed.length, at_end.length - px(10.));
+        let top = Thumb::new(track, Axis::Vertical, px(400.), px(1200.), px(0.), px(0.)).unwrap();
+        assert_eq!(top.pressed(px(-40.)).position, top.position, "at the top the upper one does");
     }
 }

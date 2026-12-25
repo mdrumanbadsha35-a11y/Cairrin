@@ -39,12 +39,21 @@ impl Spring {
         Spring { at, speed: 0. }
     }
 
+    /// Something carries it at `speed` (a second): it goes at least as fast that way.
+    pub fn carry(&mut self, speed: f32) {
+        self.speed = if speed > 0. { self.speed.max(speed) } else { self.speed.min(speed) };
+    }
+
     /// `dt` seconds on towards `to`; true while it is not there yet.
     pub fn step(&mut self, to: f32, dt: f32) -> bool {
+        self.step_with(to, dt, OMEGA, DAMPING)
+    }
+
+    pub fn step_with(&mut self, to: f32, dt: f32, omega: f32, damping: f32) -> bool {
         let steps = (dt / 0.002).ceil().max(1.);
         let h = dt / steps;
         for _ in 0..steps as u32 {
-            self.speed += (OMEGA * OMEGA * (to - self.at) - 2. * DAMPING * OMEGA * self.speed) * h;
+            self.speed += (omega * omega * (to - self.at) - 2. * damping * omega * self.speed) * h;
             self.at += self.speed * h;
         }
         if (to - self.at).abs() < 0.1 && self.speed.abs() < 4. {
@@ -273,6 +282,48 @@ impl Element for SpotElement {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), _: &mut Window, _: &mut App) {}
 }
 
+/// Something in a row that shows only while the pointer is on the row, and comes and goes softly: how far in it is, for each row where
+/// it is not all gone.
+#[derive(Default)]
+pub struct RowFade {
+    over: Option<usize>,
+    rows: std::collections::HashMap<usize, (f32, Instant)>,
+}
+
+/// (a little later than the light: running down a list it does not flash up in every row)
+const LINK_IN: Duration = Duration::from_millis(180);
+const LINK_OUT: Duration = Duration::from_millis(140);
+
+impl RowFade {
+    /// The pointer came to row `ix`, or left it.
+    pub fn hover(&mut self, ix: usize, on: bool) {
+        if on {
+            self.over = Some(ix);
+            self.rows.entry(ix).or_insert((0., Instant::now())).1 = Instant::now();
+        } else {
+            // (the next row may have been entered first)
+            self.over = self.over.filter(|over| *over != ix);
+            // (nothing was shown in it: a file's row, or one only passed over)
+            self.rows.retain(|row, (level, _)| *row != ix || *level > 0.);
+        }
+    }
+
+    /// One frame of row `ix`: how far in it is (eased), and whether there is more to come.
+    pub fn frame(&mut self, ix: usize, now: Instant, still: bool) -> (f32, bool) {
+        let on = self.over == Some(ix);
+        let to = if on { 1. } else { 0. };
+        let Some((level, last)) = self.rows.get_mut(&ix) else { return (0., false) };
+        *level = if still { to } else { fade(*level, on, now.saturating_duration_since(*last).as_secs_f32().min(MAX_DT), (LINK_IN, LINK_OUT)) };
+        *last = now;
+        let level = *level;
+        if !on && level == 0. {
+            self.rows.remove(&ix);
+        }
+        // (slow at both ends)
+        (level * level * (3. - 2. * level), level != to)
+    }
+}
+
 /// The name beside the row under the pointer: it travels with the light, from one row's height to the next.
 pub struct Name {
     pub key: ElementId,
@@ -409,6 +460,34 @@ mod tests {
             settle(&mut m, &mut t, Some((1, 132.)), Some(100.))
         };
         assert!(time(super::QUICK) < time(1.).mul_f32(0.7));
+    }
+
+    #[test]
+    fn what_a_row_shows_comes_and_goes_with_the_pointer() {
+        let mut f = super::RowFade::default();
+        let mut t = Instant::now();
+        assert_eq!(f.frame(3, t, false), (0., false), "no frames for a row the pointer is not on");
+        f.hover(3, true);
+        let mut seen = Vec::new();
+        loop {
+            t += Duration::from_millis(8);
+            let (level, more) = f.frame(3, t, false);
+            seen.push(level);
+            if !more {
+                break;
+            }
+        }
+        assert!(seen[0] < 0.05 && seen.last() == Some(&1.) && seen.windows(2).all(|w| w[1] >= w[0]), "{seen:?}");
+        // the next row is entered before this one is left
+        f.hover(4, true);
+        f.hover(3, false);
+        t += Duration::from_millis(40);
+        let (level, more) = f.frame(3, t, false);
+        assert!(level > 0. && level < 1. && more, "it fades, it does not vanish");
+        assert!(f.frame(4, t, false).0 > 0.);
+        assert_eq!(f.frame(4, t, true), (1., false), "at once without animations");
+        assert_eq!(f.frame(3, t, true), (0., false));
+        assert!(!f.rows.contains_key(&3));
     }
 
     #[test]

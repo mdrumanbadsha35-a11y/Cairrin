@@ -1007,6 +1007,7 @@ pub const EN: &[(&str, &str)] = &[
     ("{root} {n} öğe, {mb} MB", "{root} {n} items, {mb} MB"),
     ("aynı hızda", "the same speed"),
     ("Menüler ve kısayollar", "Menus and shortcuts"),
+    ("Sona geldiniz", "You've reached the end"),
     ("Arama ve önizleme", "Search and preview"),
     ("DirectLook içeriği", "DirectLook content"),
     ("{n} özel bellek", "{n} private memory"),

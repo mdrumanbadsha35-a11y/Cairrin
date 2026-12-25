@@ -36,7 +36,9 @@ mod auto_cols;
 mod file_age;
 /// The folded groups of the folders left lately, for Back and Up.
 mod fold_memory;
+mod end_bounce;
 mod frame_trace;
+pub(crate) use frame_trace::traced_side;
 /// Columns for any Windows property (the "Diğer sütunlar…" columns).
 pub(crate) mod prop_cols;
 /// The Photos layout: justified rows of pictures under month headers.
@@ -1953,6 +1955,10 @@ pub struct FolderView {
     autoscroll: Option<AutoScroll>,
     /// The light under the pointer: Home's cards and rows, and the files (`glide_light`).
     lights: [crate::glide_light::SharedLight; 2],
+    /// How far the list is pulled past its end (`end_bounce`).
+    pull: end_bounce::Pull,
+    /// "Boyutu hesapla" in the row under the pointer, and in those it is fading from.
+    size_link: crate::glide_light::RowFade,
     /// A drag held near the list's top or bottom edge: the scroll's speed (pixels a frame, negative up) and when a drag event
     /// last said so. See [`FolderView::drag_near_edge`].
     drag_edge: Option<(f32, Instant)>,
@@ -2503,6 +2509,8 @@ impl FolderView {
             settings_scroll: ScrollHandle::new(),
             autoscroll: None,
             lights: [Default::default(), crate::glide_light::quick()],
+            pull: Default::default(),
+            size_link: Default::default(),
             drag_edge: None,
             ring: Default::default(),
             own_cols: None,
@@ -2697,6 +2705,8 @@ impl FolderView {
     // ---------- navigation ----------
 
     fn arm_nav_anim(&mut self, kind: Option<crate::nav_anim::NavTransition>) {
+        // (another folder: it is not at its end)
+        self.pull = Default::default();
         if crate::settings::folder_animations().is_on() {
             self.pending_nav_anim = kind;
         } else {
@@ -10684,6 +10694,15 @@ impl FolderView {
                 }
             });
             let calc_link = dir_path.filter(|_| dir_size.is_none());
+            let link_in = if calc_link.is_some() {
+                let (level, more) = self.size_link.frame(vi, Instant::now(), cx.reduce_motion() || !crate::settings::animations());
+                if more {
+                    window.request_animation_frame();
+                }
+                level
+            } else {
+                0.
+            };
             let e = &self.entries[ei as usize];
             let selected = self.selected.contains(&ei);
             let heat = heat_now.and_then(|now| entry_heat(e, now, p.dark));
@@ -11088,8 +11107,10 @@ impl FolderView {
                                 .text_xs()
                                 .text_color(p.text_tertiary)
                                 .cursor_pointer()
-                                .opacity(0.)
-                                .group_hover("rowgrp", |s| s.opacity(1.))
+                                // (it comes out of the row's end with the light, and goes the same way)
+                                .relative()
+                                .left(px(10. * (1. - link_in)))
+                                .opacity(link_in)
                                 .hover(|s| s.text_color(p.accent).underline())
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -11114,6 +11135,8 @@ impl FolderView {
                 .children(prop_cells)))
                 .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                     this.item_hover(vi, *on, window, cx);
+                    this.size_link.hover(vi, *on);
+                    cx.notify();
                     if hover_select && !names_only {
                         this.hover_row(vi, *on, cx);
                     }
@@ -11244,6 +11267,7 @@ impl FolderView {
         };
         // Keep Details column headers and scrollbars fixed in place while only the scrollable body slides and fades.
         let body = self.wrap_nav_anim(body, self.view_mode != ViewMode::Columns);
+        let body = if list_body { self.with_pull(body, p, window) } else { body };
         // Photos: the month and year of the top of the view float at the top right once the list has moved off its first header (the
         // years along the scrollbar, as a label that follows the scroll: the scrollbar has no marks to hang them on)
         let photo_pill = (list_body && self.photos())
@@ -11454,6 +11478,12 @@ impl FolderView {
                                 });
                                 // Shift and the wheel, or a sideways wheel (a touchpad): the Details columns after Name scroll sideways
                                 // (issues 342, 372), when there is somewhere to go
+                                let pulled = me.clone();
+                                window.on_mouse_event(move |ev: &ScrollEvent, phase, _, cx| {
+                                    if phase == DispatchPhase::Capture && bounds.contains(&ev.position) {
+                                        let _ = pulled.update(cx, |v, cx| v.pull_past_end(ev, cx));
+                                    }
+                                });
                                 let side = me.clone();
                                 window.on_mouse_event(move |ev: &ScrollEvent, phase, _, cx| {
                                     if phase != DispatchPhase::Capture || ev.modifiers.control || !bounds.contains(&ev.position) {
@@ -11641,7 +11671,7 @@ impl FolderView {
                     // so it doesn't sit over the right-aligned Size column; always, when Windows is
                     // told to keep scrollbars shown (issue 86)
                     .when(list_body && cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
-                        d.child(Scrollbar::list("list-scrollbar", &self.scroll, scrollbar_mode()))
+                        d.child(Scrollbar::list("list-scrollbar", &self.scroll, scrollbar_mode()).pulled(self.pulled(window)))
                     })
                     .when(side_bar && cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
                         d.child(Scrollbar::horizontal("list-hscrollbar", &self.scroll.0.borrow().base_handle, scrollbar_mode()))

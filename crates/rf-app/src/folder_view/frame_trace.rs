@@ -17,6 +17,24 @@ const SCROLLS: [(&str, f32, f32); 2] = [("scroll", 1500., 4.), ("fast scroll", 9
 const TRIPS: usize = 6;
 const TRIP: Duration = Duration::from_millis(600);
 
+/// The sidebar's width this test wants, as bits (0: none).
+static SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The width the sidebar's edge is "dragged" to by this test.
+pub(crate) fn traced_side() -> Option<f32> {
+    let bits = SIDE.load(Ordering::Relaxed);
+    (bits != 0).then(|| f32::from_bits(bits))
+}
+
+/// How far the list was past its end on each frame, while the end is measured.
+static PULLS: parking_lot::Mutex<Vec<f32>> = parking_lot::Mutex::new(Vec::new());
+
+pub(super) fn note_pull(at: f32) {
+    if on() && at != 0. {
+        PULLS.lock().push(at);
+    }
+}
+
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RUSTYFILES_TRACE_FRAMES").is_some())
@@ -93,6 +111,24 @@ impl FolderView {
                 log::warn!("frames, {name}: {}; {}", summary(ms), work_summary(work));
                 cx.background_executor().timer(Duration::from_secs(1)).await;
             }
+            // (the wheel turned slowly, a notch at a time, as a hand does it)
+            let (mut all, mut busy) = (Vec::new(), Vec::new());
+            for _ in 0..TRIPS * 2 {
+                let (tx, rx) = futures::channel::oneshot::channel();
+                let _ = this.update_in(cx, |v, window, cx| {
+                    let position = v.content_origin + point(v.content_width / 2., v.content_height / 2.);
+                    window.on_next_frame(move |window, cx| {
+                        let notch = ScrollEvent { position, delta: ScrollDelta::Lines(point(0., -3.)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved, source: ScrollSource::Pointer };
+                        window.dispatch_event(PlatformInput::Scroll(notch), cx);
+                    });
+                    v.trace_step(0., TRIP / 3, Vec::new(), Vec::new(), Instant::now(), (Instant::now(), worked()), tx, window, cx)
+                });
+                let (ms, work) = rx.await.unwrap_or_default();
+                all.extend(ms);
+                busy.extend(work);
+            }
+            let at = this.update(cx, |v, _| f32::from(v.scroll.0.borrow().base_handle.offset().y)).unwrap_or_default();
+            log::warn!("frames, wheel: {}; {}; the list is at {at:.0}", summary(all), work_summary(busy));
             let (mut all, mut busy) = (Vec::new(), Vec::new());
             for i in 0..TRIPS * 2 {
                 let (tx, rx) = futures::channel::oneshot::channel();
@@ -125,6 +161,34 @@ impl FolderView {
                 busy.extend(work);
             }
             log::warn!("frames, selecting: {}; {}", summary(all), work_summary(busy));
+            // (four notches at the end of the list)
+            let (tx, rx) = futures::channel::oneshot::channel();
+            let _ = this.update_in(cx, |v, window, cx| {
+                let handle = v.scroll.0.borrow().base_handle.clone();
+                handle.set_offset(point(px(0.), -handle.max_offset().y));
+                v.trace_step(0., Duration::from_millis(1700), Vec::new(), Vec::new(), Instant::now(), (Instant::now(), worked()), tx, window, cx)
+            });
+            for _ in 0..4 {
+                cx.background_executor().timer(Duration::from_millis(120)).await;
+                let _ = this.update_in(cx, |v, window, _| {
+                    let position = v.content_origin + point(v.content_width / 2., v.content_height / 2.);
+                    window.on_next_frame(move |window, cx| {
+                        let notch = ScrollEvent { position, delta: ScrollDelta::Lines(point(0., -3.)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved, source: ScrollSource::Pointer };
+                        window.dispatch_event(PlatformInput::Scroll(notch), cx);
+                    });
+                });
+            }
+            let (ms, work) = rx.await.unwrap_or_default();
+            let at = std::mem::take(&mut *PULLS.lock());
+            let far = at.iter().cloned().fold(0f32, f32::max);
+            let jerk = at.windows(3).map(|w| (w[2] - 2. * w[1] + w[0]).abs()).fold(0f32, f32::max);
+            log::warn!("frames, end: {}; {}; {far:.0} px past it, {} frames, uneven by {jerk:.2} px at most", summary(ms), work_summary(work), at.len());
+            // (the sidebar's edge drawn out and in, a third of a second each way)
+            let (tx, rx) = futures::channel::oneshot::channel();
+            let _ = this.update_in(cx, |v, window, cx| v.trace_step(-1., Duration::from_secs(4), Vec::new(), Vec::new(), Instant::now(), (Instant::now(), worked()), tx, window, cx));
+            let (ms, work) = rx.await.unwrap_or_default();
+            SIDE.store(0, Ordering::Relaxed);
+            log::warn!("frames, sidebar: {}; {}", summary(ms), work_summary(work));
             log::warn!("frames: done");
         })
         .detach();
@@ -144,6 +208,11 @@ impl FolderView {
                 work.remove(0);
                 let _ = tx.send((ms, work));
                 return;
+            }
+            if speed < 0. {
+                let turn = began.elapsed().as_secs_f32() * 3. * std::f32::consts::PI;
+                SIDE.store((56. + 92. * (1. - turn.cos())).to_bits(), Ordering::Relaxed);
+                window.refresh();
             }
             if speed > 0. {
                 let handle = v.scroll.0.borrow().base_handle.clone();

@@ -970,6 +970,13 @@ pub struct Workspace {
     side_light: [crate::glide_light::SharedLight; 2],
     /// The light under the pointer in the address row (Back, Forward, Up, Refresh) and in the command bar.
     top_light: [crate::glide_light::SharedLight; 2],
+    /// The mouse wheel's way in this window (`wheel_glide`).
+    wheel: crate::wheel_glide::SharedWheel,
+    /// The sidebar's width while its edge is dragged, and until it has settled after that: it is where the pointer is, also between
+    /// the rail's width and the least one a sidebar keeps. `None`: the rail's or `sidebar_w`.
+    side_live: Option<crate::glide_light::Spring>,
+    /// Once the edge has been let go: the last frame of the settling, and the width it settles at.
+    side_settles: Option<(std::time::Instant, f32)>,
     /// The sidebar being built is the one that comes out of the rail.
     in_rail_peek: bool,
     /// The pointer is on the rail, and where it has been resting: the full sidebar opens only once it rests there (the Dock's rule,
@@ -2778,7 +2785,8 @@ impl Workspace {
             // a file dialog keeps its own preview state (`picker_preview_open`)
             if this.picker.is_none() {
                 this.preview_open = s.preview_open;
-                if this.sidebar_rail != s.sidebar_rail {
+                // (while the edge is dragged the pointer decides)
+                if this.side_live.is_none() && this.sidebar_rail != s.sidebar_rail {
                     this.sidebar_rail = s.sidebar_rail;
                     this.rail_peek = [false; 2];
                     this.rail_peek_open = false;
@@ -2923,6 +2931,9 @@ impl Workspace {
             rail_tip: None,
             side_light: Default::default(),
             top_light: Default::default(),
+            wheel: Default::default(),
+            side_live: None,
+            side_settles: None,
             in_rail_peek: false,
             rail_hovering: false,
             rail_intent: rf_win::dock::thin::Intent::default(),
@@ -6563,18 +6574,13 @@ impl Workspace {
     /// Live pane resize; the width is kept in settings (written with the next session save).
     fn set_pane_width(&mut self, sidebar: bool, w: f32, cx: &mut Context<Self>) {
         if sidebar {
-            let rail = if self.sidebar_rail { w < RAIL_SNAP + 30. } else { w < RAIL_SNAP };
-            if rail != self.sidebar_rail {
-                self.sidebar_rail = rail;
-                if self.picker.is_none() {
-                    cx.update_global::<crate::settings::Settings, _>(|s, _| s.sidebar_rail = rail);
-                } else {
-                    // (a dialog keeps its own: the next Open/Save dialog starts the same way, issue 473)
-                    crate::settings::update(cx, |s| s.picker_sidebar_rail = rail);
-                }
-                cx.notify();
-            }
-            if rail {
+            let at = w.clamp(RAIL_W, sidebar_drag_max(self.viewport_w));
+            self.side_live = Some(crate::glide_light::Spring::resting(at));
+            self.side_settles = None;
+            self.sidebar_rail = rail_at(at);
+            cx.notify();
+            // (narrower than a sidebar stays: where it goes is decided when the edge is let go, see `settle_sidebar`)
+            if at < SIDEBAR_MIN {
                 return;
             }
         }
@@ -6584,7 +6590,7 @@ impl Workspace {
             w.clamp(SIDEBAR_MIN, sidebar_drag_max(self.viewport_w))
         } else {
             // (the list keeps its minimum width beside the pane and the sidebar)
-            let side = if !self.sidebar_open { 0. } else if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
+            let side = if !self.sidebar_open { 0. } else { self.side_width() };
             let room = (self.viewport_w - side - rf_core::previewpane::LIST_MIN_W).max(PREVIEW_MIN);
             w.clamp(PREVIEW_MIN, room.min(PREVIEW_MAX))
         };
@@ -6614,6 +6620,61 @@ impl Workspace {
             });
         }));
         cx.notify();
+    }
+
+    /// How far the names of the sidebar's rows are in: 0 on the rail, 1 in the sidebar, in between while its edge is dragged or settles.
+    /// They are all that changes there. The rail is the sidebar with its names covered: the icons, the rows and the headings' room are
+    /// the same in both, so nothing moves while it opens. (Going over from one look to another on the way, every row a little at a
+    /// time, the icons shivered: each comes to the next whole pixel at a moment of its own.) The Explorer look keeps its own rail.
+    fn side_names(&self) -> f32 {
+        match self.side_live.filter(|_| !self.in_rail_peek) {
+            // (not before there is room for a few letters)
+            Some(live) => ((live.at - RAIL_W - 14.) / 60.).clamp(0., 1.),
+            None if self.sidebar_rail => 0.,
+            None => 1.,
+        }
+    }
+
+    /// The sidebar's width on screen.
+    fn side_width(&self) -> f32 {
+        self.side_live.map_or(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }, |s| s.at)
+    }
+
+    /// Once the dragged edge has been let go: the sidebar glides to the rail or to the least width it keeps, whichever is meant, and
+    /// what it is then is saved. One frame of it, from `render`.
+    fn settle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut live) = self.side_live.filter(|_| !cx.has_active_drag()) else { return };
+        let now = std::time::Instant::now();
+        let (last, to) = self.side_settles.unwrap_or_else(|| (now, side_rest(live.at)));
+        self.side_settles = Some((now, to));
+        let dt = now.saturating_duration_since(last).as_secs_f32().min(0.05);
+        if crate::settings::animations() && !cx.reduce_motion() && live.step(to, dt) {
+            self.side_live = Some(live);
+            self.sidebar_rail = rail_at(live.at);
+            window.request_animation_frame();
+            return;
+        }
+        (self.side_live, self.side_settles) = (None, None);
+        self.sidebar_rail = to == RAIL_W;
+        if !self.sidebar_rail {
+            self.sidebar_w = to;
+        }
+        let (rail, w, picker) = (self.sidebar_rail, self.sidebar_w, self.picker.is_some());
+        let explorer_width = self.sidebar_width_explorer_mode;
+        // (not while this window is being drawn)
+        cx.defer(move |cx| {
+            crate::settings::update(cx, |s| {
+                if picker {
+                    // (a dialog keeps its own: the next Open/Save dialog starts the same way, issue 473)
+                    s.picker_sidebar_rail = rail;
+                } else {
+                    s.sidebar_rail = rail;
+                }
+                if !rail {
+                    if explorer_width { s.explorer_sidebar_width = Some(w) } else { s.sidebar_width = w }
+                }
+            });
+        });
     }
 
     /// The pin list as it is right now: the user's list from settings (updated synchronously),
@@ -8668,6 +8729,9 @@ impl Workspace {
         let drop_border = p.accent;
         // on the rail only the icon; hovering the rail opens the full sidebar over the content
         let rail = self.sidebar_rail;
+        let names = self.side_names();
+        // (the Explorer look's rail is a look of its own: larger rows, the icons in their middle)
+        let slim = rail && cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         // a pinned place takes dragged folders at its top or bottom edge as new pins there (a line shows where)
         let pin_row = pin_indicator && !rail;
         let insert_here = drop_dir.as_ref().filter(|_| pin_row).and_then(|dir| {
@@ -8676,7 +8740,7 @@ impl Workspace {
             at_edge.or_else(|| self.pin_header_drop.as_ref().filter(|p| *p == dir).map(|_| false))
         });
         let metrics = crate::settings::explorer_metrics();
-        let icon_px = if rail { 18. } else { 16. };
+        let icon_px = if cx.global::<crate::settings::Settings>().windows_file_explorer_theme && !rail { 16. } else { 18. };
         let req_px = crate::image_cache::ICON_PX;
         let themed = if !matches!(crate::settings::icon_theme(), crate::settings::IconThemePref::Freedesktop) {
             None
@@ -8715,7 +8779,7 @@ impl Workspace {
         let lens_key = (active && self.sidebar_lens && !self.sidebar_lens_claimed.replace(true)).then(|| crate::glass::key_of(&target));
         let fluent = active && lens_key.is_none();
         // drives look alike as bare icons: on the rail their letter sits in the icon's corner
-        let letter = target3.path().filter(|_| rail).and_then(|p| {
+        let letter = target3.path().filter(|_| names < 1.).and_then(|p| {
             let s = p.to_str()?;
             let b = s.as_bytes();
             (b.len() <= 3 && b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| (b[0] as char).to_ascii_uppercase())
@@ -8728,7 +8792,7 @@ impl Workspace {
         // the sidebar's own text size as a scale (1 when it follows the window's), for the text and the pin button beside it
         let text_scale = if text_percent == 0 { 1. } else { f32::from(text_percent.clamp(75, 125)) / 100. };
         // (Explorer's measures: its navigation pane's rows 32 px apart; 8 px less in a compact sidebar)
-        let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme || rail { 36. } else { 32. }, compact, medium, extra_compact);
+        let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme { 36. } else { 32. }, compact, medium, extra_compact);
         let pin_target = if pin_indicator && !rail && windows_theme && (target.path().is_some() || matches!(target, Location::RecycleBin)) {
             Some(target.clone())
         } else {
@@ -8818,12 +8882,13 @@ impl Workspace {
             .flex_shrink_0()
             .min_h(px(row_h))
             .when(windows_theme, |d| d.pl(if rail { px(8.) } else { px(24.) }).pr(if pin_at_edge { px(pin_gap) } else { px(8.) }))
-            .when(!windows_theme, |d| d.px_2())
+            // (the icon stands where it is in the middle of the rail)
+            .when(!windows_theme, |d| d.pl(px((RAIL_W - 16. - icon_px) / 2.)).pr_2())
             .when(!compact && !medium, |d| d.py_1())
             .when(medium, |d| d.py(px(2.)))
             .gap(if windows_theme { px(4.) } else { px(8.) })
             .items_center()
-            .when(rail, |d| d.justify_center())
+            .when(slim, |d| d.justify_center())
             .rounded(if self.sidebar_lens { crate::glass::row_radius(32.) } else { theme::RADIUS_SM })
             .map(|d| if metrics { d.text_size(px(12.)) } else { d.text_sm() })
             // the sidebar's own text size (Settings > Appearance), as a share of the usual: 12 px with Explorer's measures, otherwise
@@ -8896,17 +8961,21 @@ impl Workspace {
                                 .line_height(px(13.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(p.text)
+                                .opacity(1. - names)
                                 .child(l.to_string()),
                         )
                     }),
             )
-            .when(!rail, |d| {
+            .when(!slim, |d| {
                 d.child(
                     v_flex()
                         .flex_1()
+                        .min_w_0()
                         .overflow_hidden()
                         // (room for the eject button, which stands over the name's line so the drive's bar keeps its full width)
-                        .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().when(eject_letter.is_some(), |d| d.pr(px(22.))).child(label))
+                        // (uncovered by the edge, not cut to it: no dots that come and go)
+                        .when(names < 1., |d| d.opacity(names).whitespace_nowrap())
+                        .child(div().whitespace_nowrap().overflow_hidden().when(names == 1., |d| d.text_ellipsis()).when(eject_letter.is_some(), |d| d.pr(px(22.))).child(label))
                         .children(extra),
                 )
             })
@@ -8937,7 +9006,7 @@ impl Workspace {
                         ),
                 )
             })
-            .when_some(eject_letter, |d, letter| {
+            .when_some(eject_letter.filter(|_| names == 1.), |d, letter| {
                 d.child(
                     div()
                         .id((eject_id.clone(), "eject"))
@@ -9202,6 +9271,7 @@ impl Workspace {
         // (the pins and drives are read off the UI thread and are there a moment after the window: see the tags below)
         let places_loaded = places.loaded;
         let rail = self.sidebar_rail;
+        let names = self.side_names();
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         // the compact sidebar (Settings > Appearance) also closes up the room under a section's divider and above its heading: the
         // heading's small grey text reads as farther off than it is, so the line keeps no room of its own under it
@@ -9213,7 +9283,8 @@ impl Workspace {
         // a section folded with a click on its heading shows the heading alone (issues 351 and 1050); not on the rail, whose headings
         // are bare dividers with nothing to click on: there every section stays open
         let folded_keys = cx.global::<crate::settings::Settings>().sidebar_folded.clone();
-        let folded = |k: &str| !rail && folded_keys.iter().any(|f| f == k);
+        // (only in the Explorer look's rail; elsewhere the rail is the sidebar with its names covered)
+        let folded = |k: &str| !(rail && explorer_look) && folded_keys.iter().any(|f| f == k);
         let section_divider = if p.dark || self.glass_shown || theme::light_explorer_uses_material() {
             p.divider
         } else {
@@ -9231,7 +9302,7 @@ impl Workspace {
         // for it anyway the rows, their highlight and the drives' bars stopped 20 px short of the sidebar's edge (issue 4608)
         let bar_room = if classic_bar { f32::from(scroll::CLASSIC_TRACK) } else { 0. };
         let header = |t: &'static str| {
-            if rail {
+            if rail && explorer_look {
                 let d = div().mx_2().my(px(if extra_compact { 4. } else { 8. })).h(px(1.));
                 return if explorer_look { d.flex_shrink_0().bg(section_divider) } else { d.bg(p.divider) };
             }
@@ -9242,7 +9313,7 @@ impl Workspace {
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_tertiary)
-                .child(t);
+                .child(div().whitespace_nowrap().opacity(names).child(t));
             if explorer_look { d.flex_shrink_0() } else { d }
         };
         // the "drop here to pin" row lives as long as a file drag does, and so does a drag's place among the pins
@@ -9256,7 +9327,7 @@ impl Workspace {
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let metrics = crate::settings::explorer_metrics();
         let mut col = v_flex()
-            .id(if rail { "sidebar-rail" } else { "sidebar" })
+            .id(if rail && explorer_look { "sidebar-rail" } else { "sidebar" })
             .role(Role::List)
             .aria_label(t!("Kenar çubuğu"))
             .w_full()
@@ -9907,7 +9978,11 @@ impl Workspace {
         // Files: Settings stays at the bottom of the sidebar, under a divider (unless it is a button of its own, in the address row)
         let settings_on_bar = cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "settings");
         v_flex()
-            .w(px(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }))
+            .w(px(match self.side_live.filter(|_| !self.in_rail_peek) {
+                Some(live) => live.at,
+                None if self.sidebar_rail => RAIL_W,
+                None => self.sidebar_w,
+            }))
             .h_full()
             .when(explorer_look, |d| d.bg(p.sidebar_bg))
             // (first: the rows lie over it)
@@ -10008,10 +10083,11 @@ impl Workspace {
     /// `name` is the section's heading as a screen reader says it: the heading folds and opens the section, so it is a button
     /// that is expanded or not.
     fn sidebar_fold(&self, heading: Div, name: &'static str, key: &'static str, folded: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        if rail {
+        let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        if rail && explorer_look {
             return heading.into_any_element();
         }
-        let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let names = self.side_names();
         let group: SharedString = format!("sb-fold-{key}").into();
         let hover_text = p.text_secondary;
         div()
@@ -10028,16 +10104,20 @@ impl Workspace {
                     .justify_between()
                     .gap_1()
                     .group_hover(group, move |s| s.text_color(hover_text))
-                    .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(icon::XS).text_color(p.text_tertiary)),
+                    .child(div().opacity(names).child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(icon::XS).text_color(p.text_tertiary))),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
+            // on the rail the heading is a short line in the same room, where the section has anything to show
+            .when(names < 1. && !folded, |d| {
+                d.relative().child(div().absolute().left(px(8.)).top(relative(0.5)).w(px(RAIL_W - 32.)).h(px(1.)).opacity(1. - names).bg(p.divider))
+            })
+            .when(!rail, |d| d.on_click(cx.listener(move |this, _, window, cx| {
                 // the folder tree folded while the keyboard is in it: the keyboard goes to the file list, a tree off the screen would
                 // keep it with nothing to show for it
                 if key == "folders" && this.tree_focus(cx).is_some_and(|f| f.is_focused(window)) {
                     this.focus_active(window, cx);
                 }
                 crate::settings::update(cx, |s| s.toggle_sidebar_section(key))
-            }))
+            })))
             .into_any_element()
     }
 
@@ -10736,6 +10816,16 @@ fn rail_peek_bg_color(glass_on: bool, sampled: Option<Hsla>, content_bg: Hsla) -
     }
 }
 const RAIL_SNAP: f32 = 120.;
+
+/// Whether the sidebar is the rail at this width while its edge is dragged: only at the rail's own width (see `Workspace::side_names`).
+fn rail_at(w: f32) -> bool {
+    w <= RAIL_W + 0.5
+}
+
+/// Where a sidebar let go at `w` comes to rest: as a rail, or no narrower than a sidebar stays.
+fn side_rest(w: f32) -> f32 {
+    if w < RAIL_SNAP { RAIL_W } else { w.max(SIDEBAR_MIN) }
+}
 /// The widest a saved sidebar width is taken; while it is dragged it may grow as far as the list keeps its minimum width.
 const SIDEBAR_MAX: f32 = 2400.;
 /// How wide the sidebar may be dragged in a window this wide: the list keeps its minimum width (issue 3177).
@@ -11955,7 +12045,12 @@ impl Render for Workspace {
         let filter_strip = self.render_filter_bar(&p, window, cx);
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
-        let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
+        if let Some(w) = crate::folder_view::traced_side() {
+            self.side_live = Some(crate::glide_light::Spring::resting(w.max(RAIL_W)));
+            self.sidebar_rail = rail_at(w);
+        }
+        self.settle_sidebar(window, cx);
+        let side_w = self.side_width();
         let show_sidebar = main_sidebar_visible(self.sidebar_open, self.compact.is_some(), self.viewport_w, side_w, vtab_w);
         // (at the right this is the old rule, `viewport_w >= preview_w + LIST_MIN + sidebar`; at the bottom the height decides)
         let preview_bottom = self.preview_at_bottom(cx);
@@ -12513,6 +12608,8 @@ impl Render for Workspace {
         let mut menu = crate::fluent_menu::current(window, cx);
         let workspace = v_flex()
             .id("workspace")
+            // (first: it takes the wheel before the lists do)
+            .child(crate::wheel_glide::wheel_glide(&self.wheel))
             // Release at the workspace level so navigation, redraws and focus changes
             // between the filter and list do not lose the press state.
             .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.parent_backspace.release(&ev.keystroke)))
@@ -12764,7 +12861,7 @@ impl Render for Workspace {
                             .relative()
                             .flex_shrink_0()
                             .when(windows_theme && !glass_peek, |d| d.border_r_1().border_color(p.divider))
-                            .child(div().h_full().when(glass_peek, |d| d.opacity(0.)).child(s))
+                            .child(div().h_full().when_some(self.side_live, |d, live| d.w(px(live.at)).overflow_hidden()).when(glass_peek, |d| d.opacity(0.)).child(s))
                             .child(resize_handle("sidebar-resize", ResizeSidebar, false))
                             // on the rail, a pointer that RESTS opens the full sidebar over the content: a pointer only passing over
                             // the rail (on its way from the window's edge to the list, in an Open/Save dialog that starts with the rail)
@@ -13487,6 +13584,15 @@ mod rail_peek_tests {
 
     /// The sidebar that comes out of the rail: from the rail's own width to the full one, a little past it while the spring swings,
     /// and never narrower than the rail.
+    #[test]
+    fn a_dragged_sidebar_follows_the_pointer_and_rests_as_a_rail_or_a_sidebar() {
+        use super::{SIDEBAR_MIN, rail_at, side_rest};
+        assert!(rail_at(RAIL_W) && !rail_at(RAIL_W + 1.), "the names come out from the first pull on");
+        assert_eq!(side_rest(80.), RAIL_W);
+        assert_eq!(side_rest(130.), SIDEBAR_MIN);
+        assert_eq!(side_rest(300.), 300., "wide enough: it stays where it was let go");
+    }
+
     #[test]
     fn the_sidebar_comes_out_of_the_rail_and_is_never_narrower_than_it() {
         assert_eq!(rail_peek_width(240.0, 0.0), RAIL_W);
