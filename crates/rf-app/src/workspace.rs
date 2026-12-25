@@ -968,6 +968,8 @@ pub struct Workspace {
     rail_tip: Option<crate::glide_light::Name>,
     /// The light under the pointer in the sidebar, and in the sidebar that comes out of the rail.
     side_light: [crate::glide_light::SharedLight; 2],
+    /// The light under the pointer in the address row (Back, Forward, Up, Refresh) and in the command bar.
+    top_light: [crate::glide_light::SharedLight; 2],
     /// The sidebar being built is the one that comes out of the rail.
     in_rail_peek: bool,
     /// The pointer is on the rail, and where it has been resting: the full sidebar opens only once it rests there (the Dock's rule,
@@ -2920,6 +2922,7 @@ impl Workspace {
             rail_peek_serial: 0,
             rail_tip: None,
             side_light: Default::default(),
+            top_light: Default::default(),
             in_rail_peek: false,
             rail_hovering: false,
             rail_intent: rf_win::dock::thin::Intent::default(),
@@ -7429,7 +7432,8 @@ impl Workspace {
             .rounded(theme::RADIUS_SM)
             .text_color(if enabled { p.text } else { p.text_tertiary })
             .when(enabled, |d| {
-                d.hover(|s| s.bg(p.hover))
+                d.relative()
+                    .child(crate::glide_light::spot(&self.top_light[0], id.into(), theme::RADIUS_SM))
                     .active(|s| s.bg(p.pressed))
                     .on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
             })
@@ -7605,6 +7609,7 @@ impl Workspace {
             .px(px(chrome.pad_x_px))
             .gap(px(chrome.gap_px))
             .items_center()
+            .child(crate::glide_light::light(&self.top_light[0], p.hover))
             .child(
                 div()
                     .flex_shrink_0()
@@ -7690,6 +7695,9 @@ impl Workspace {
 
     fn render_commandbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
+        // one light for the bar, gliding from button to button (`glide_light`), in place of each button's own
+        let bar_light = self.top_light[1].clone();
+        let spot = |id: ElementId| crate::glide_light::spot(&bar_light, id, theme::RADIUS_SM);
 
         // the bin's list has commands of its own and no folder ones: its bar stands in place of the page's header
         if matches!(self.active_tab().read(cx).location(), Location::RecycleBin) {
@@ -7770,7 +7778,8 @@ impl Workspace {
                 .text_color(if enabled { p.text } else { p.text_tertiary })
                 .tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::text(crate::i18n::t_tip(tip), cx), cx))
                 .when(enabled, |d| {
-                    d.hover(|s| s.bg(p.hover))
+                    d.relative()
+                        .child(spot(id.into()))
                         .active(|s| s.bg(p.pressed))
                         .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
                 })
@@ -7784,7 +7793,8 @@ impl Workspace {
         };
         let (ext_shown, dual_on, shelf_on) = (cx.global::<crate::settings::Settings>().show_extensions, self.tabs[self.active].right.is_some(), self.shelf_open);
         let popups_open = self.popups_open(cx);
-        let toggles = p.toggle_colors(if accent_icons { p.accent } else { p.text });
+        // (one that is on keeps its own fill and edge under the pointer)
+        let toggles = rf_ui::toggle::Colors { hover: gpui::transparent_black(), ..p.toggle_colors(if accent_icons { p.accent } else { p.text }) };
         let rem = window.rem_size();
         let toggle = |id: &'static str, icon: L, tip: &'static str, selected: bool, enabled: bool, look: crate::toolbar_layout::Look,
                       cx: &mut Context<Self>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
@@ -7792,6 +7802,8 @@ impl Workspace {
             let icon = look.icon().then(|| toolbar_icon(icon));
             let button = toggles.button(id, name, selected, enabled, icon, cx.listener(move |this, _, window, cx| run(this, window, cx)))
                 .h(px(theme::command_button_px()))
+                .relative()
+                .when(enabled && !selected, |d| d.child(spot(id.into())))
                 .when(!popups_open, |d| d.tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::label(tip, cx), cx)));
             if look.word_shown(false) {
                 rf_ui::toggle::labelled(button, name, if enabled { p.text } else { p.text_tertiary }, rem)
@@ -7803,6 +7815,7 @@ impl Workspace {
             // (a word of its own, or the tooltip's: "Sırala ve gruplandır")
             let label: Option<SharedString> = look.word_shown(label.is_some()).then(|| label.map(SharedString::from).unwrap_or_else(|| crate::i18n::t(tip).into()));
             // (where the button stands, so its menu can open on its left edge: a click carries no bounds, issue 1876)
+            let light_here = spot(id.into());
             let spot = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
             let reported = spot.clone();
             h_flex()
@@ -7824,7 +7837,7 @@ impl Workspace {
                 // (Explorer's "See more" has no arrow, issue 229; nor with Windows' pictures in the other look, issue 403)
                 .when(!(windows_icons && id == "cb-more"), |d| d.child(div().text_color(p.text_secondary).child(toolbar_icon(L::ChevronDown))))
                 .when(enabled, |d| {
-                    d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, _ev: &ClickEvent, window, cx| {
+                    d.child(light_here).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, _ev: &ClickEvent, window, cx| {
                         let menu = which(this, cx);
                         // drop down from under the button (the bar's bottom edge), its left edge under the button's
                         let pos = bar_menu_pos(spot.get(), windows_theme);
@@ -8037,6 +8050,7 @@ impl Workspace {
             .when(windows_theme && !bookmarks_above, |d| d.border_t_1())
             .border_b_1()
             .border_color(bar_border)
+            .child(crate::glide_light::light(&self.top_light[1], p.hover))
             // the left group, in the order the user put it (Settings > Appearance > Toolbar buttons; issues 373, 248), with their lines
             .children(left_group)
             .children((!inline_commands.is_empty() || !menu_commands.is_empty()).then(sep))
@@ -8066,7 +8080,8 @@ impl Workspace {
                                 .text_sm()
                                 .tab_index(0)
                                 .cursor_pointer()
-                                .hover(|s| s.bg(p.hover))
+                                .relative()
+                                .child(spot(("cb-command", i).into()))
                                 .active(|s| s.bg(p.pressed))
                                 .tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::text(&tip, cx), cx))
                                 .when(label.is_none(), |d| d.w(command_width).justify_center())
@@ -8082,6 +8097,7 @@ impl Workspace {
             })
             .when(!menu_commands.is_empty(), |d| {
                 // (the same as the buttons above: the menu opens on this button's left edge, issue 1876)
+                let light_here = spot("cb-quick-menu".into());
                 let spot = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
                 let reported = spot.clone();
                 d.child(
@@ -8090,7 +8106,7 @@ impl Workspace {
                         .role(Role::Button).aria_label(menu_name)
                         .h(px(theme::command_button_px())).px_2().gap_1().flex_shrink_0().items_center()
                         .rounded(theme::RADIUS_SM).tab_index(0).cursor_pointer()
-                        .hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed))
+                        .child(light_here).active(|s| s.bg(p.pressed))
                         .when(!popups_open, |d| d.tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::label(menu_name, cx), cx)))
                         .child(Icon::new(L::Layers).size(icon::MD))
                         .child(Icon::new(L::ChevronDown).size(icon::XS).text_color(p.text_secondary))
@@ -8117,7 +8133,8 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .rounded(theme::RADIUS_SM)
-                        .hover(|s| s.bg(p.hover))
+                        .relative()
+                        .child(spot("cb-groups".into()))
                         .tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::text(format!("{tip}  (Ctrl+Shift+G)"), cx), cx))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let tab = this.active_tab().clone();
@@ -8161,6 +8178,7 @@ impl Workspace {
     /// where a folder's does and the page stops jumping when a tab goes between the two.
     fn render_bin_commandbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let bar_light = self.top_light[1].clone();
         // (Settings > Appearance > Toolbar buttons: the pictures' size)
         let icon_px = px(crate::toolbar_layout::icon_px(cx.global::<crate::settings::Settings>().toolbar_icon_size));
         let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().toolbar_windows_icons;
@@ -8194,7 +8212,7 @@ impl Workspace {
                 .rounded(theme::RADIUS_SM)
                 .text_color(if enabled { p.text } else { p.text_tertiary })
                 .tooltip(move |_, cx| crate::preview::clear_of_preview(rf_ui::tooltip::text(crate::i18n::t_tip(tip), cx), cx))
-                .when(enabled, |d| d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)))
+                .when(enabled, |d| d.relative().child(crate::glide_light::spot(&bar_light, id.into(), theme::RADIUS_SM)).active(|s| s.bg(p.pressed)))
                 .child(div().flex().when(accent_icons && enabled, |d| d.text_color(p.accent)).child(toolbar_icon(icon)))
                 .child(div().whitespace_nowrap().child(word))
         };
@@ -8232,6 +8250,7 @@ impl Workspace {
             .when(windows_theme && !bookmarks_above, |d| d.border_t_1())
             .border_b_1()
             .border_color(bar_border)
+            .child(crate::glide_light::light(&self.top_light[1], p.hover))
             .child(
                 cmd("rb-restore", L::Undo2, "Geri yükle", can_act)
                     .when(can_act, |b| b.on_click(cx.listener(|this, _, _, cx| {
