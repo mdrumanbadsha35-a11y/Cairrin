@@ -1,8 +1,8 @@
 //! One light under the pointer for a whole list, as Skerrin has it: it glides from a row to its neighbour instead of each row lighting
 //! up on its own, grows out of the first row it comes to, and fades where the pointer leaves the list.
 //!
-//! A list has a [`Light`], drawn by [`light`] (the list's first child, so that it is under the rows), and each row that lights up has a
-//! [`spot`] in it. The rows tell where they are as they are laid out, and the light is painted after that, so it always knows this
+//! A list has a [`Light`], drawn by [`light`], and each row that lights up has a [`spot`] in it. The light is the list's first child, to
+//! lie under the rows, or its last one, to shine on top of solid cards. The rows tell where they are as they are laid out, and the light is painted after that, so it always knows this
 //! frame's places. Nothing is drawn, and no frame asked for, while it rests.
 
 use std::cell::RefCell;
@@ -19,8 +19,11 @@ const OMEGA: f32 = 38.;
 const DAMPING: f32 = 0.94;
 /// The size the light starts at, next to its row's.
 const FROM: f32 = 0.84;
-/// Rows whose middles are farther apart than this are not neighbours: the light would fly across the list.
+/// Rows whose middles are farther apart than this (or than their own length and a gap) are not neighbours: the light would fly across
+/// the list.
 const NEAR: f32 = 160.;
+/// Files: a list one runs down quickly, where the light must be with the pointer and not behind it.
+const QUICK: f32 = 1.9;
 /// A frame that took longer counts as this long: after a stall the motion goes on, it does not jump.
 const MAX_DT: f32 = 0.05;
 
@@ -62,7 +65,8 @@ fn near(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
     let (ca, cb) = (a.center(), b.center());
     let (dx, dy) = (f32::from(ca.x - cb.x).abs(), f32::from(ca.y - cb.y).abs());
     let alike = |a: Pixels, b: Pixels| f32::from(a.min(b)) >= 0.6 * f32::from(a.max(b));
-    dx.min(dy) <= 6. && alike(a.size.width, b.size.width) && alike(a.size.height, b.size.height) && dx.hypot(dy) <= NEAR
+    let length = f32::from(if dx > dy { a.size.width } else { a.size.height });
+    dx.min(dy) <= 6. && alike(a.size.width, b.size.width) && alike(a.size.height, b.size.height) && dx.hypot(dy) <= NEAR.max(length * 1.2)
 }
 
 struct Spot {
@@ -77,14 +81,22 @@ struct Spot {
 #[derive(Default)]
 pub struct Light {
     spots: Vec<Spot>,
+    /// Painted with these places already: the next row that tells its place begins a new list of them.
+    used: bool,
     motion: Motion,
 }
 
 pub type SharedLight = Rc<RefCell<Light>>;
 
+/// A light for a list of files (see [`QUICK`]).
+pub fn quick() -> SharedLight {
+    Rc::new(RefCell::new(Light { motion: Motion { pace: QUICK, ..Default::default() }, ..Default::default() }))
+}
+
 /// Where the light is and where it goes.
-#[derive(Default)]
 struct Motion {
+    /// How much faster than usual it goes.
+    pace: f32,
     /// The row it is on, and where that row was when last looked at.
     on: Option<(ElementId, Bounds<Pixels>)>,
     lit: bool,
@@ -94,6 +106,12 @@ struct Motion {
     level: f32,
     /// The last frame's time while it moves, `None` at rest.
     last: Option<Instant>,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion { pace: 1., on: None, lit: false, rect: Default::default(), radius: px(0.), level: 0., last: None }
+    }
 }
 
 fn sides(b: Bounds<Pixels>) -> [f32; 4] {
@@ -128,7 +146,7 @@ impl Motion {
             self.radius = radius;
         }
         let Some((_, row)) = self.on else { return false };
-        let dt = self.last.map_or(0., |t| now.saturating_duration_since(t).as_secs_f32().min(MAX_DT));
+        let dt = self.last.map_or(0., |t| now.saturating_duration_since(t).as_secs_f32().min(MAX_DT) * self.pace);
         if still {
             self.rect = sides(row).map(Spring::resting);
             self.level = if self.lit { 1. } else { 0. };
@@ -191,14 +209,16 @@ impl Element for LightElement {
     }
 
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut Window, _: &mut App) {
-        // (the rows come after this one and tell their places anew)
-        self.light.borrow_mut().spots.clear();
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
         let still = cx.reduce_motion() || !crate::settings::animations();
         let mut l = self.light.borrow_mut();
-        let Light { spots, motion } = &mut *l;
+        let Light { spots, used, motion } = &mut *l;
+        // (no row has told its place since: there are none)
+        if std::mem::replace(used, true) {
+            spots.clear();
+        }
         let under = spots.iter().rev().find(|s| s.hitbox.is_hovered(window));
         let key = under.map(|s| s.key.clone());
         let before = motion.on.as_ref().and_then(|(k, _)| spots.iter().find(|s| s.key == *k)).map(|s| s.bounds);
@@ -243,7 +263,11 @@ impl Element for SpotElement {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let seen = bounds.intersect(&window.content_mask().bounds);
-        self.light.borrow_mut().spots.push(Spot { key: self.key.clone(), bounds: seen, radius: self.radius, hitbox });
+        let mut l = self.light.borrow_mut();
+        if std::mem::take(&mut l.used) {
+            l.spots.clear();
+        }
+        l.spots.push(Spot { key: self.key.clone(), bounds: seen, radius: self.radius, hitbox });
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), _: &mut Window, _: &mut App) {}
@@ -373,6 +397,18 @@ mod tests {
         assert!(m.rect[1].at > 84. && m.level == 0., "it opens anew there");
         assert!(near(row(100.), row(140.)) && !near(row(100.), row(400.)));
         assert!(!near(row(100.), Bounds::new(point(px(8.), px(140.)), size(px(200.), px(36.)))), "another size");
+    }
+
+    #[test]
+    fn wide_cards_are_neighbours_and_files_are_quicker() {
+        let card = |x: f32| Bounds::new(point(px(x), px(90.)), size(px(230.), px(104.)));
+        assert!(near(card(0.), card(245.)) && !near(card(0.), card(490.)));
+        let time = |pace: f32| {
+            let (mut m, mut t) = (Motion { pace, ..Default::default() }, Instant::now());
+            settle(&mut m, &mut t, Some((0, 100.)), None);
+            settle(&mut m, &mut t, Some((1, 132.)), Some(100.))
+        };
+        assert!(time(super::QUICK) < time(1.).mul_f32(0.7));
     }
 
     #[test]

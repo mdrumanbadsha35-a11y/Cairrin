@@ -1951,6 +1951,8 @@ pub struct FolderView {
     settings_scroll: ScrollHandle,
     /// A wheel click's auto-scroll while it runs (see [`FolderView::begin_autoscroll`]).
     autoscroll: Option<AutoScroll>,
+    /// The light under the pointer: Home's cards and rows, and the files (`glide_light`).
+    lights: [crate::glide_light::SharedLight; 2],
     /// A drag held near the list's top or bottom edge: the scroll's speed (pixels a frame, negative up) and when a drag event
     /// last said so. See [`FolderView::drag_near_edge`].
     drag_edge: Option<(f32, Instant)>,
@@ -2500,6 +2502,7 @@ impl FolderView {
             scroll: UniformListScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             autoscroll: None,
+            lights: [Default::default(), crate::glide_light::quick()],
             drag_edge: None,
             ring: Default::default(),
             own_cols: None,
@@ -3123,7 +3126,7 @@ impl FolderView {
                     .when(!selected && alternating && vi % 2 == 1, |d| d.bg(p.stripe()))
                     // the "Recent changes heatmap" (Sort and group menu), as in Details
                     .when_some(heat.filter(|_| !selected), |d, h| d.bg(h))
-                    .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
+                    .when(!selected, |d| d.child(crate::glide_light::spot(&self.lights[1], ("crow", vi).into(), theme::RADIUS_SM)))
                     .child(div().flex_shrink_0().relative().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
                         faded(picture, dim, icon::MD),
                         icon::MD,
@@ -7521,7 +7524,8 @@ impl FolderView {
             })
             // the "Recent changes heatmap" (Sort and group menu): the tile's whole box, under the hover
             .when_some(g.heat_now.filter(|_| !selected).and_then(|now| entry_heat(e, now, p.dark)), |d, h| d.bg(h))
-            .when(!selected && part.is_none(), |d| d.hover(|s| s.bg(hover)))
+            // (a tile drawn in slices, in groups, is lit slice by slice: the line below)
+            .when(!selected && part.is_none(), |d| d.relative().child(crate::glide_light::spot(&self.lights[1], ("cell", vi).into(), theme::RADIUS)))
             .when(!selected && part.is_some() && self.grid_hover.is_some_and(|(h, _)| h == vi), |d| d.bg(hover))
             .on_mouse_down(
                 MouseButton::Left,
@@ -10908,7 +10912,7 @@ impl FolderView {
                 .when(!selected && alternating && vi % 2 == 1, |d| d.bg(p.stripe()))
                 // the "Recent changes heatmap" (Sort and group menu): over the stripe, under the hover
                 .when_some(heat.filter(|_| !selected), |d, h| d.bg(h))
-                .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
+                .when(!selected, |d| d.child(crate::glide_light::spot(&self.lights[1], ("row", vi).into(), theme::RADIUS_SM)))
                 // the keyboard cursor during a Ctrl+arrow walk: an inner accent ring laid over the row, so it never shifts the row's
                 // content or pill (issue 276), and a stronger accent wash on a selected row (see `focus_ring`)
                 .when(is_cursor && self.focus_walk, |d| {
@@ -11578,6 +11582,8 @@ impl FolderView {
                         }
                     }))
                     .children(parent_row)
+                    // (first: the files lie over it)
+                    .child(crate::glide_light::light(&self.lights[1], if cx.global::<crate::settings::Settings>().alternating_rows { p.stripe_hover() } else { p.hover }))
                     .child(body)
                     .children(photo_pill)
                     // the convert ring, over the list: it takes the drop (a folder's row under it must not), see `ring_drag_move`
@@ -11849,8 +11855,12 @@ impl FolderView {
             self.home_groups.iter().find(|g| g.kind == kind).and_then(|g| g.items.get(i)).map(|(p, _)| p) == self.home_selected.as_ref()
         });
         let picked = move |kind: u8, i: usize, path: &Path| home_selected.as_deref() == Some(path) && sel_tile.is_none_or(|t| t == (kind, i));
+        let home_light = self.lights[0].clone();
+        let lit = |id: ElementId, radius: Pixels| crate::glide_light::spot(&home_light, id, radius);
         let card = |id: ElementId| {
             v_flex()
+                .relative()
+                .child(lit(id.clone(), theme::RADIUS))
                 .id(id)
                 .p_3()
                 .gap_2()
@@ -11860,7 +11870,6 @@ impl FolderView {
                 .border_1()
                 .border_color(p.border)
                 .cursor_pointer()
-                .hover(|s| s.bg(p.tile_hover))
         };
         let section = |title: &'static str| div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title);
         let freedesktop = matches!(crate::settings::icon_theme(), crate::settings::IconThemePref::Freedesktop);
@@ -12015,7 +12024,8 @@ impl FolderView {
                         .border_1()
                         .border_color(transparent_black())
                         .cursor_pointer()
-                        .hover(|s| s.bg(p.hover))
+                        .relative()
+                        .child(lit(("drive", i).into(), theme::RADIUS_SM))
                         .child(
                             h_flex()
                                 .w(px(DL_NAME))
@@ -12336,7 +12346,8 @@ impl FolderView {
                     .text_sm()
                     .when(selected || checked, |d| d.bg(p.selection))
                     .when(selected, |d| d.child(home_reveal_probe(home_probe_view.clone())))
-                    .hover(|s| s.bg(p.hover))
+                    .relative()
+                    .child(lit(("recent", i).into(), theme::RADIUS_SM))
                     .cursor_pointer()
                     .child(
                         div()
@@ -12540,7 +12551,8 @@ impl FolderView {
                     .cursor_pointer()
                     .text_color(if on { p.text } else { p.text_secondary })
                     .when(on, |d| d.bg(p.selection))
-                    .hover(|s| s.bg(p.hover))
+                    .relative()
+                    .child(lit(("recent-when", ix).into(), px(11.)))
                     .child(when.label())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.recent_when = when;
@@ -12562,7 +12574,8 @@ impl FolderView {
                     .cursor_pointer()
                     .text_color(if on { p.text } else { p.text_secondary })
                     .when(on, |d| d.bg(p.selection))
-                    .hover(|s| s.bg(p.hover))
+                    .relative()
+                    .child(lit(("recent-size", ix).into(), px(11.)))
                     .child(size.label())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.recent_size = size;
@@ -12764,7 +12777,9 @@ impl FolderView {
                             })
                             .when(has_recent, |d| d.child(recent_list))
                     }),
-            ),
+            )
+            // (last: the cards are solid, so it shines on top of them)
+            .child(crate::glide_light::light(&self.lights[0], p.hover)),
         )
         .children(scrollbar)
         .into_any_element()
