@@ -29,6 +29,15 @@ pub(crate) fn traced_side() -> Option<f32> {
 /// How far the list was past its end on each frame, while the end is measured.
 static PULLS: parking_lot::Mutex<Vec<f32>> = parking_lot::Mutex::new(Vec::new());
 
+/// How many frames showed a folder on its way in.
+static STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(super) fn note_step(moves: bool) {
+    if on() && moves {
+        STEPS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 pub(super) fn note_pull(at: f32) {
     if on() && at != 0. {
         PULLS.lock().push(at);
@@ -130,7 +139,20 @@ impl FolderView {
             let at = this.update(cx, |v, _| f32::from(v.scroll.0.borrow().base_handle.offset().y)).unwrap_or_default();
             log::warn!("frames, wheel: {}; {}; the list is at {at:.0}", summary(all), work_summary(busy));
             let (mut all, mut busy) = (Vec::new(), Vec::new());
+            let _ = this.update(cx, |v, cx| {
+                v.scroll.0.borrow().base_handle.set_offset(Point::default());
+                cx.notify();
+            });
+            STEPS.store(0, Ordering::Relaxed);
             for i in 0..TRIPS * 2 {
+                // (the cursor goes to the folder first, as a click or the arrows bring it there)
+                if i % 2 == 0 {
+                    let _ = this.update(cx, |v, cx| {
+                        v.cursor = (0..v.visible.len()).find(|&vi| v.entries[v.visible[vi] as usize].is_dir());
+                        cx.notify();
+                    });
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                }
                 let (tx, rx) = futures::channel::oneshot::channel();
                 let _ = this.update_in(cx, |v, window, cx| {
                     if i % 2 == 0 {
@@ -147,7 +169,8 @@ impl FolderView {
                 all.extend(ms);
                 busy.extend(work);
             }
-            log::warn!("frames, opening folders: {}; {}", summary(all), work_summary(busy));
+            let slides = STEPS.load(Ordering::Relaxed);
+            log::warn!("frames, opening folders: {}; {}; {slides} frames of sliding", summary(all), work_summary(busy));
             // (the command bar's buttons and the status bar come and go with a selection)
             let (mut all, mut busy) = (Vec::new(), Vec::new());
             for i in 0..TRIPS * 2 {

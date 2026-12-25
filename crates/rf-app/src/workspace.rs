@@ -970,6 +970,9 @@ pub struct Workspace {
     side_light: [crate::glide_light::SharedLight; 2],
     /// The light under the pointer in the address row (Back, Forward, Up, Refresh) and in the command bar.
     top_light: [crate::glide_light::SharedLight; 2],
+    /// The path in the address bar and each tab's name, on their way with the files (`path_motion`).
+    path_words: Option<crate::path_motion::Words>,
+    tab_words: std::collections::HashMap<EntityId, crate::path_motion::Words>,
     /// The mouse wheel's way in this window (`wheel_glide`).
     wheel: crate::wheel_glide::SharedWheel,
     /// The sidebar's width while its edge is dragged, and until it has settled after that: it is where the pointer is, also between
@@ -2931,6 +2934,8 @@ impl Workspace {
             rail_tip: None,
             side_light: Default::default(),
             top_light: Default::default(),
+            path_words: None,
+            tab_words: Default::default(),
             wheel: Default::default(),
             side_live: None,
             side_settles: None,
@@ -5675,8 +5680,31 @@ impl Workspace {
         let row_h = f32::from(theme::titlebar_h());
         // tabs of folders with the same name: each gets a folder above it that tells them apart (issue 243)
         let hints = tab_hints(&self.tabs.iter().map(|t| t.view().read(cx).location().path().map(Path::to_path_buf)).collect::<Vec<_>>());
+        // each tab's name on its way with its files (`path_motion`)
+        let frame = std::time::Instant::now();
+        let names: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let view = t.view().read(cx);
+                (t.view().entity_id(), view.location().clone(), t.name.clone().unwrap_or_else(|| view.title(cx)), view.nav_way().filter(|_| !cx.reduce_motion()))
+            })
+            .collect();
+        self.tab_words.retain(|id, _| names.iter().any(|n| n.0 == *id));
+        let name_moves: Vec<_> = names
+            .into_iter()
+            .map(|(id, at, name, way)| {
+                let words = self.tab_words.entry(id).or_insert_with(|| crate::path_motion::Words::new(id, &at, vec![name.clone()]));
+                words.follow(id, &at, vec![name], way, frame);
+                if words.moves() {
+                    window.request_animation_frame();
+                }
+                (words.comes(0, frame), words.goes(frame).map(|(gone, by)| (SharedString::from(gone.concat()), by)))
+            })
+            .collect();
         let mut rendered_tab_widths = Vec::with_capacity(self.tabs.len());
         for (i, tab) in self.tabs.iter().enumerate() {
+            let (name_comes, name_goes) = name_moves[i].clone();
             let (title, icon, location) = {
                 let view = tab.view().read(cx);
                 (view.title(cx), view.tab_icon(), view.location().clone())
@@ -5829,7 +5857,16 @@ impl Workspace {
                             .text_ellipsis()
                             .when(pinned && !named_pin, |d| d.hidden())
                             .when(path_title.is_some(), |d| d.text_xs())
-                            .map(|d| match hint.clone() {
+                            // (the name comes in with the files as the one before goes out; past the icon it is not drawn)
+                            .relative()
+                            .when_some(name_goes, |d, (name, by)| {
+                                d.child(div().absolute().top_0().left(by.x).whitespace_nowrap().opacity(by.opacity).child(name))
+                            })
+                            .map(|d| match name_comes {
+                                Some(by) => d.child(div().relative().left(by.x).top(by.y).opacity(by.opacity).whitespace_nowrap().child(shown.clone())),
+                                None => d,
+                            })
+                            .map(|d| if name_comes.is_some() { d } else { match hint.clone() {
                                 // the name first, the telling folder after it in a lighter colour; the name gives way last
                                 Some(h) => d.child(
                                     h_flex()
@@ -5852,7 +5889,7 @@ impl Workspace {
                                     ),
                                     None => d.child(shown.clone()),
                                 },
-                            }),
+                            }}),
                     )
                     // the folder's whole path on hover (issue 162: "I am unable to see a way to see the full path on tabs")
                     // (a pinned tab shows no name, so its tooltip is the name, and the folder when the name is not the folder's)
@@ -8403,6 +8440,23 @@ impl Workspace {
             hidden = Some(loc);
         }
         let n = crumbs.len();
+        // what is new in the path comes in with the files, what is gone goes out
+        let frame = std::time::Instant::now();
+        let labels: Vec<String> = crumbs.iter().map(|(l, _)| l.clone()).collect();
+        let (tab, way) = {
+            let tab = self.active_tab();
+            (tab.entity_id(), tab.read(cx).nav_way().filter(|_| !cx.reduce_motion()))
+        };
+        let words = self.path_words.get_or_insert_with(|| crate::path_motion::Words::new(tab, loc, labels.clone()));
+        words.follow(tab, loc, labels, way, frame);
+        if words.moves() {
+            window.request_animation_frame();
+        }
+        let comes: Vec<Option<crate::path_motion::Shift>> = (0..=n).map(|i| words.comes(i.min(n.saturating_sub(1)), frame)).collect();
+        let goes = words.goes(frame).map(|(gone, shift)| (gone.to_vec(), shift));
+        fn shifted(d: Stateful<Div>, by: Option<crate::path_motion::Shift>) -> Stateful<Div> {
+            d.when_some(by, |d, by| d.relative().left(by.x).top(by.y).opacity(by.opacity))
+        }
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let home_icon = div()
             .id("crumb-home")
@@ -8477,12 +8531,14 @@ impl Workspace {
                     );
                 }
             }
-            row = row.child(chevron(("crumb-chev", i), prev_dir.clone(), p, cx));
+            row = row.child(shifted(chevron(("crumb-chev", i), prev_dir.clone(), p, cx), comes[i]));
             prev_dir = target.path().map(Path::to_path_buf);
             let last = i + 1 == n;
-            row = row.child(
+            row = row.child(shifted(
                 div()
-                    .id(("crumb", i))
+                    .id(("crumb", i)),
+                    comes[i],
+                )
                     .role(Role::Button)
                     .aria_label(label.clone())
                     .h(px(CRUMB_H))
@@ -8538,7 +8594,17 @@ impl Workspace {
             );
         }
         if let Some(d) = last_dir {
-            row = row.child(chevron(("crumb-chev", 999), Some(d), p, cx));
+            row = row.child(shifted(chevron(("crumb-chev", 999), Some(d), p, cx), comes[n]));
+        }
+        if let Some((gone, by)) = goes {
+            // (over the empty room after the path, taking none of its own: nothing beside it moves)
+            row = row.child(
+                div().relative().w_0().h(px(CRUMB_H)).flex_shrink_0().child(
+                    h_flex().absolute().top_0().left(by.x).h(px(CRUMB_H)).gap_0p5().items_center().whitespace_nowrap().text_color(p.text_secondary).opacity(by.opacity).children(
+                        gone.into_iter().map(|name| h_flex().gap_0p5().items_center().child(div().px_1p5().child(crate::rtl::display_text(&name))).child(Icon::new(L::ChevronRight).size(icon::XS).text_color(p.text_tertiary))),
+                    ),
+                ),
+            );
         }
         row
     }

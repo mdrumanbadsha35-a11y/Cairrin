@@ -37,6 +37,7 @@ mod file_age;
 /// The folded groups of the folders left lately, for Back and Up.
 mod fold_memory;
 mod end_bounce;
+mod folder_motion;
 mod frame_trace;
 pub(crate) use frame_trace::traced_side;
 /// Columns for any Windows property (the "Diğer sütunlar…" columns).
@@ -2201,6 +2202,9 @@ pub struct FolderView {
     /// Active WinUI-style content transition `(kind, unique_serial, started)`.
     nav_anim: Option<(crate::nav_anim::NavTransition, usize, Instant)>,
     nav_anim_serial: usize,
+    /// The first frame of the motion, and the way the last folder was opened or left (`folder_motion`).
+    nav_began: Option<Instant>,
+    nav_way: Option<crate::nav_anim::NavTransition>,
 }
 
 impl EventEmitter<FolderEvent> for FolderView {}
@@ -2628,6 +2632,8 @@ impl FolderView {
             pending_nav_anim: Some(crate::nav_anim::NavTransition::BottomToTop),
             nav_anim: None,
             nav_anim_serial: 0,
+            nav_began: None,
+            nav_way: None,
         };
         this.load(cx);
         this
@@ -2707,6 +2713,7 @@ impl FolderView {
     fn arm_nav_anim(&mut self, kind: Option<crate::nav_anim::NavTransition>) {
         // (another folder: it is not at its end)
         self.pull = Default::default();
+        self.nav_way = kind;
         if crate::settings::folder_animations().is_on() {
             self.pending_nav_anim = kind;
         } else {
@@ -2723,6 +2730,7 @@ impl FolderView {
         };
         self.nav_anim_serial = self.nav_anim_serial.wrapping_add(1);
         self.nav_anim = Some((kind, self.nav_anim_serial, Instant::now()));
+        self.nav_began = None;
     }
 
     /// Plays a brief WinUI-style content transition when switching to an already-loaded tab.
@@ -2734,55 +2742,8 @@ impl FolderView {
         self.pending_nav_anim = None;
         self.nav_anim_serial = self.nav_anim_serial.wrapping_add(1);
         self.nav_anim = Some((kind, self.nav_anim_serial, Instant::now()));
+        self.nav_began = None;
         cx.notify();
-    }
-
-    /// Wraps `el` in a clipped WinUI slide+fade layer while a transition is active; returns `el` untouched when idle or off.
-    fn wrap_nav_anim(&mut self, el: AnyElement, allow_horizontal: bool) -> AnyElement {
-        if !crate::settings::folder_animations().is_on() {
-            self.nav_anim = None;
-            return el;
-        }
-        let Some((kind, serial, started)) = self.nav_anim else {
-            return el;
-        };
-        if !allow_horizontal && kind.is_horizontal() {
-            self.nav_anim = None;
-            return el;
-        }
-        let ms = kind.duration_ms();
-        if started.elapsed() >= Duration::from_millis(ms + 120) {
-            self.nav_anim = None;
-            return el;
-        }
-        div()
-            .flex_1()
-            .min_h_0()
-            .size_full()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .relative()
-                    .child(el)
-                    .with_animation(
-                        ("folder-nav", serial),
-                        Animation::new(Duration::from_millis(ms)).with_easing(|t| t),
-                        move |el, t| {
-                            let f = crate::nav_anim::frame(kind, t);
-                            el.when(f.dx.abs() > 0.05, |d| d.left(px(f.dx)))
-                                .when(f.dy.abs() > 0.05, |d| d.top(px(f.dy)))
-                                .when(f.opacity < 0.999, |d| d.opacity(f.opacity))
-                        },
-                    ),
-            )
-            .into_any_element()
     }
 
     pub fn navigate(&mut self, to: Location, cx: &mut Context<Self>) {
@@ -11266,7 +11227,7 @@ impl FolderView {
                 .into_any_element()
         };
         // Keep Details column headers and scrollbars fixed in place while only the scrollable body slides and fades.
-        let body = self.wrap_nav_anim(body, self.view_mode != ViewMode::Columns);
+        let body = self.wrap_nav_anim(body, self.view_mode != ViewMode::Columns, window, cx);
         let body = if list_body { self.with_pull(body, p, window) } else { body };
         // Photos: the month and year of the top of the view float at the top right once the list has moved off its first header (the
         // years along the scrollbar, as a label that follows the scroll: the scrollbar has no marks to hang them on)
@@ -14353,11 +14314,11 @@ impl Render for FolderView {
         let content = match self.location() {
             Location::Home => {
                 let page = self.render_home(&p, window, cx);
-                self.wrap_nav_anim(page, true)
+                self.wrap_nav_anim(page, true, window, cx)
             }
             Location::Settings => {
                 let page = crate::settings_view::render(&p, window, cx, self.lens_owner, &self.settings_scroll);
-                self.wrap_nav_anim(page, true)
+                self.wrap_nav_anim(page, true, window, cx)
             }
             Location::DiskUsage(root) => {
                 let root = root.clone();
@@ -14381,7 +14342,7 @@ impl Render for FolderView {
                         dv
                     }
                 };
-                self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true)
+                self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true, window, cx)
             }
             Location::Downloads => {
                 let dv = match &self.downloads {
@@ -14392,7 +14353,7 @@ impl Render for FolderView {
                         dv
                     }
                 };
-                self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true)
+                self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true, window, cx)
             }
             Location::WhatsNew => {
                 // (no slide of the tab's content on top: the page enters by itself, a stagger of its parts)
@@ -14400,7 +14361,7 @@ impl Render for FolderView {
             }
             Location::RecycleBin => {
                 let rv = self.bin_view(cx);
-                self.wrap_nav_anim(div().size_full().child(rv).into_any_element(), true)
+                self.wrap_nav_anim(div().size_full().child(rv).into_any_element(), true, window, cx)
             }
             _ => self.render_details(&p, window, cx),
         };

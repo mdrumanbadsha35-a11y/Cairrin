@@ -102,6 +102,7 @@ mod ops;
 mod multi_rename;
 mod organizer;
 #[cfg(windows)]
+mod path_motion;
 mod picker;
 mod nav_touch;
 mod ui_stall;

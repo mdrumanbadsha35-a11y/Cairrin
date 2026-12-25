@@ -3,7 +3,7 @@
 //! the last file, and moving with it, a line says that this was all. At the top the list gives the same way, without words. WHY: the
 //! list stopped dead in the middle of a glide, as if it had hit something.
 //!
-//! The list is moved as a scroll moves it, by whole pixels of the screen and all of it at once (`Pulled`). Moved by its layout, each
+//! The list is moved as a scroll moves it, by whole pixels of the screen and all of it at once (`folder_motion::Shifted`). Moved by its layout, each
 //! text, icon and highlight came to the next pixel at a moment of its own, and the files shook on the slow way back. The scrollbar
 //! stays where it is and gives in its own way (`Scrollbar::pulled`): it took its place from the list and rode up and down with it.
 
@@ -113,7 +113,7 @@ impl FolderView {
             .w_full()
             .relative()
             .overflow_hidden()
-            .child(Pulled { child: moved.into_any_element(), up: self.pulled(window) })
+            .child(folder_motion::Shifted { child: moved.into_any_element(), by: point(px(0.), -self.pulled(window)) })
             .into_any_element()
     }
 
@@ -121,37 +121,6 @@ impl FolderView {
     pub(super) fn pulled(&self, window: &Window) -> Pixels {
         let scale = window.scale_factor();
         px((self.pull.px() * scale).round() / scale)
-    }
-}
-
-/// Its child, all of it `up` from where it was laid out, as a scrolled list's rows are.
-struct Pulled {
-    child: AnyElement,
-    up: Pixels,
-}
-
-impl Element for Pulled {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_element_offset(point(px(0.), -self.up), |window| self.child.prepaint(window, cx));
-    }
-
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        self.child.paint(window, cx);
     }
 }
 

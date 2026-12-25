@@ -1,10 +1,9 @@
-//! WinUI-style content transition curves and navigation classification for folder views.
+//! Which way a folder's files slide in, and how: the curve, and what counts as going in or out.
 //!
-//! Models Windows 11 WinUI 3 navigation motion (`cubic-bezier(0.1, 0.9, 0.2, 1.0)` fast-out slow-in decelerate):
 //! - In `Auto` mode:
-//!   - Entering a subfolder or stepping Forward slides briefly from right to left.
-//!   - Going Back, Up, or clicking a parent breadcrumb slides briefly from left to right.
-//!   - Opening a new tab, switching tabs, or jumping to an unrelated location (sidebar, Home, drive) slides gently from bottom to top.
+//!   - Entering a subfolder (from Home too) or stepping Forward slides from right to left.
+//!   - Going Back, Up, Home, or clicking a parent breadcrumb slides from left to right.
+//!   - Opening a new tab, switching tabs, or jumping to an unrelated location (sidebar, drive) slides gently from bottom to top.
 //! - Users can also pick any of the four fixed slide directions (`BottomToTop`, `TopToBottom`, `RightToLeft`, `LeftToRight`).
 //!
 //! Pure math and classification only; rendering applies the returned offset and opacity to the scrollable content region
@@ -33,8 +32,8 @@ impl NavTransition {
     /// Total animation duration in milliseconds.
     pub const fn duration_ms(self) -> u64 {
         match self {
-            Self::BottomToTop | Self::TopToBottom => 220,
-            Self::RightToLeft | Self::LeftToRight => 200,
+            Self::BottomToTop | Self::TopToBottom => 280,
+            Self::RightToLeft | Self::LeftToRight => 300,
         }
     }
 
@@ -64,43 +63,21 @@ pub struct NavFrame {
     pub opacity: f32,
 }
 
-const SLIDE_X_PX: f32 = 28.0;
-const SLIDE_Y_PX: f32 = 24.0;
+pub const SLIDE_X_PX: f32 = 90.0;
+pub const SLIDE_Y_PX: f32 = 40.0;
 /// Opacity finishes in the first 45% of the transition so labels read crisply while the slide glides to rest.
 const FADE_PORTION: f32 = 0.45;
 
-/// Evaluates WinUI 3's standard decelerate curve `cubic-bezier(0.1, 0.9, 0.2, 1.0)` for `t` in `0.0..=1.0`.
-pub fn winui_decelerate(t: f32) -> f32 {
-    if t <= 0.0 {
-        return 0.0;
-    }
-    if t >= 1.0 {
-        return 1.0;
-    }
-    const X1: f32 = 0.1;
-    const Y1: f32 = 0.9;
-    const X2: f32 = 0.2;
-    const Y2: f32 = 1.0;
-
-    // Solve B_x(u) = t with Newton-Raphson (monotonically increasing on [0, 1], converges in <= 6 steps).
-    let mut u = t;
-    for _ in 0..6 {
-        let inv = 1.0 - u;
-        let x = 3.0 * inv * inv * u * X1 + 3.0 * inv * u * u * X2 + u * u * u;
-        let dx = 3.0 * inv * inv * X1 + 6.0 * inv * u * (X2 - X1) + 3.0 * u * u * (1.0 - X2);
-        if dx.abs() < 1e-6 {
-            break;
-        }
-        u = (u - (x - t) / dx).clamp(0.0, 1.0);
-    }
-    let inv = 1.0 - u;
-    (3.0 * inv * inv * u * Y1 + 3.0 * inv * u * u * Y2 + u * u * u).clamp(0.0, 1.0)
+/// Quick away and softly there. (It was WinUI's `cubic-bezier(0.1, 0.9, 0.2, 1.0)`: nine tenths of the way in the first few frames, so
+/// that nobody saw which side the files came from.)
+pub fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// Computes `(dx, dy, opacity)` for normalized linear progress `t` in `0.0..=1.0`.
 pub fn frame(kind: NavTransition, t: f32) -> NavFrame {
     let t = t.clamp(0.0, 1.0);
-    let rest = 1.0 - winui_decelerate(t);
+    let rest = 1.0 - ease(t);
     let fade_t = (t / FADE_PORTION).clamp(0.0, 1.0);
     let opacity = 1.0 - (1.0 - fade_t) * (1.0 - fade_t);
     let (dx, dy) = match kind {
@@ -137,6 +114,9 @@ pub fn classify_navigation(from: &Location, to: &Location) -> Option<NavTransiti
                 Some(NavTransition::BottomToTop)
             }
         }
+        // Home stands before every folder in the address bar: into one from it is a way in, and back to it a way out.
+        (Location::Home, Location::Path(_)) => Some(NavTransition::RightToLeft),
+        (Location::Path(_), Location::Home) => Some(NavTransition::LeftToRight),
         _ => Some(NavTransition::BottomToTop),
     }
 }
@@ -148,20 +128,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn winui_curve_is_monotonic_snappy_and_bounded() {
-        assert_eq!(winui_decelerate(0.0), 0.0);
-        assert_eq!(winui_decelerate(1.0), 1.0);
-        assert_eq!(winui_decelerate(-0.5), 0.0);
-        assert_eq!(winui_decelerate(1.5), 1.0);
+    fn the_curve_is_monotonic_quick_and_bounded() {
+        assert_eq!(ease(0.0), 0.0);
+        assert_eq!(ease(1.0), 1.0);
+        assert_eq!(ease(-0.5), 0.0);
+        assert_eq!(ease(1.5), 1.0);
         let mut prev = 0.0;
         for i in 1..=20 {
             let t = i as f32 / 20.0;
-            let y = winui_decelerate(t);
+            let y = ease(t);
             assert!(y >= prev && y <= 1.0, "non-monotonic at t={t}: {y} < {prev}");
             prev = y;
         }
-        // WinUI 3 decelerate settles most of its travel quickly (cubic-bezier(0.1, 0.9, 0.2, 1.0)).
-        assert!(winui_decelerate(0.25) > 0.78, "got {}", winui_decelerate(0.25));
+        assert!(ease(0.25) > 0.5 && ease(0.25) < 0.65, "quick, and still seen on its way: {}", ease(0.25));
     }
 
     #[test]
@@ -216,7 +195,8 @@ mod tests {
         assert_eq!(classify_navigation(&users, &dl), Some(NavTransition::RightToLeft), "deep drill-in");
         assert_eq!(classify_navigation(&dl, &users), Some(NavTransition::LeftToRight), "going up to parent/ancestor");
         assert_eq!(classify_navigation(&dl, &other), Some(NavTransition::BottomToTop), "unrelated drive/sidebar jump");
-        assert_eq!(classify_navigation(&Location::Home, &me), Some(NavTransition::BottomToTop));
+        assert_eq!(classify_navigation(&Location::Home, &me), Some(NavTransition::RightToLeft), "Home stands before every folder");
+        assert_eq!(classify_navigation(&me, &Location::Home), Some(NavTransition::LeftToRight));
 
         let s1 = Location::Search { root: PathBuf::from(r"C:\Users"), query: "a".into() };
         let s2 = Location::Search { root: PathBuf::from(r"C:\Users"), query: "ab".into() };
