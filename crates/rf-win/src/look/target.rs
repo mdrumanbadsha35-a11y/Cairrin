@@ -130,10 +130,20 @@ pub fn explorer_place(hwnd: isize) -> Option<crate::explorer_catch::Caught> {
 pub enum ExplorerPlace {
     /// Its view is not there yet (or the shell could not be asked): ask again a little later.
     NotReady,
-    /// A place that is no file-system folder (This PC, Control Panel, a library's root): not for rustyfiles.
+    /// Explorer's own first page: Home (Quick access), or This PC.
+    Home,
+    /// A place that is no file-system folder (Control Panel, a library's root): not for rustyfiles.
     Elsewhere,
     /// A file-system folder, and the item selected in it.
     Folder(crate::explorer_catch::Caught),
+}
+
+/// Whether a shell place's parsing name is a page Explorer starts with: Home, Quick access (Windows 10) or This PC itself.
+fn is_first_page(place: &str) -> bool {
+    let place = place.to_ascii_uppercase();
+    ["{F874310E-B6B7-47DC-BC84-B9E6B38F5903}", "{679F85CB-0220-4080-B29B-5540CC05AAB6}", "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"]
+        .iter()
+        .any(|id| place.trim_start_matches("SHELL:").trim_start_matches(':') == *id)
 }
 
 /// [`explorer_place`], telling "not ready" from "no folder of ours" (issue 781: a window hidden while it is read is shown again at
@@ -151,8 +161,14 @@ pub fn explorer_place_now(hwnd: isize) -> ExplorerPlace {
     };
     let Some((view, pidl)) = read() else { return ExplorerPlace::NotReady };
     let name = unsafe { SHGetNameFromIDList(pidl, SIGDN_FILESYSPATH) };
+    let place = unsafe { SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING) };
     unsafe { CoTaskMemFree(Some(pidl as *const _)) };
-    let Ok(name) = name else { return ExplorerPlace::Elsewhere };
+    let place = place.ok().and_then(|p| {
+        let s = unsafe { p.to_string() }.ok();
+        unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+        s
+    });
+    let Ok(name) = name else { return if place.is_some_and(|p| is_first_page(&p)) { ExplorerPlace::Home } else { ExplorerPlace::Elsewhere } };
     let folder = unsafe { name.to_string() }.ok();
     unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
     match folder.filter(|s| !s.is_empty()) {
@@ -217,6 +233,13 @@ fn first_selected(view: &windows::Win32::UI::Shell::IShellView) -> Option<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pages_explorer_starts_with_are_known() {
+        assert!(is_first_page("::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}") && is_first_page("shell:::{20d04fe0-3aea-1069-a2d8-08002b30309d}"));
+        assert!(!is_first_page("::{26EE0668-A00A-44D7-9371-BEB064C98683}"), "Control Panel");
+        assert!(!is_first_page("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\::{a}"), "a place inside This PC");
+    }
 
     #[test]
     fn classify_windows() {

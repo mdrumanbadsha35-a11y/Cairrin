@@ -46,6 +46,8 @@ use crate::switcher::hook::{CanaryHook, KeyFeed, LowLevelHook, VK_LMENU, VK_RMEN
 
 /// The heartbeat is considered late, and the process to have been away, after this long since the previous one.
 pub const STALL_MS: u64 = 3_000;
+/// A Windows key heard this lately (it repeats while it is held; the longest delay before the first repeat is a second) is no lost hook.
+pub const WIN_HEARD_MS: u64 = 1_200;
 /// Two installations of the hook are at least this far apart.
 pub const MIN_GAP_MS: u64 = 2_000;
 /// After this many installations within [`WINDOW_MS`] the layer gives up.
@@ -462,6 +464,12 @@ impl<F: KeyFeed> KeyService<F> {
             // Alt+Tab with it (FiveM, Discord 2026-12-14).
             self.watchdog.clear();
             None
+        } else if shared.believed().win && !actual.win && shared.believed().alt == actual.alt && now.saturating_sub(shared.win_struck()) < WIN_HEARD_MS {
+            // The hook hears the Windows key, and the keyboard does not show it: another program's hook after ours keeps it (a dock with
+            // a Start of its own, Skerrin). Counted as a lost hook, it was installed again at every hold, and Win+E went to Windows
+            // meanwhile; five times in a minute and it was off for five.
+            self.watchdog.clear();
+            None
         } else if self.watchdog.step(shared.believed(), actual) {
             Some(Why::Disagreement)
         } else if self.unanswered_strikes >= 2 {
@@ -865,6 +873,26 @@ mod tests {
             r.clock.set(t);
             assert_eq!(r.svc.heartbeat(false), Beat::Fine, "at {t}");
         }
+    }
+
+    #[test]
+    fn a_windows_key_another_program_keeps_is_no_lost_hook() {
+        use crate::winkey::machine::VK_LWIN;
+        let mut r = rig();
+        r.svc.set_wanted(true, true).unwrap();
+        // held for three seconds: the hook hears it repeat, the keyboard never shows it
+        for t in (3_500u64..6_500).step_by(250) {
+            r.clock.set(t);
+            r.svc.feed_mut().push_raw(VK_LWIN, 0x5B, 0, true);
+            assert_eq!(r.svc.heartbeat(false), Beat::Fine, "at {t}");
+        }
+        // heard no more, and never let go: that is a release the hook did not see
+        let mut found = Vec::new();
+        for t in (6_500u64..9_000).step_by(250) {
+            r.clock.set(t);
+            found.push(r.svc.heartbeat(false));
+        }
+        assert!(found.contains(&Beat::Reinstalled(Why::Disagreement)), "{found:?}");
     }
 
     #[test]

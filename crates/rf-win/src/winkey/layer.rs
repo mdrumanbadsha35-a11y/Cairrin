@@ -82,6 +82,8 @@ pub struct KeyLayer {
     remote_win: [bool; 2],
     /// None while up, otherwise whether we took the first press. Repeats and release follow it.
     remote_keys: [Option<bool>; 2],
+    /// The user's own E is down and was let through (see `forwarded_e`).
+    own_e: bool,
     /// The keys whose press was swallowed and whose release is still to come, indexed by `combo_slot`.
     combo_down: [bool; 23],
     /// The mask key was sent for the current Windows-key hold because a chord of ours took a key.
@@ -110,6 +112,7 @@ impl KeyLayer {
             held: Held { lwin: win_left, rwin: win_right, ..Held::default() },
             remote_win: [false; 2],
             remote_keys: [None; 2],
+            own_e: false,
             combo_down: [false; 23],
             combo_masked: false,
             clip_down: [None; ClipKey::ALL.len()],
@@ -177,6 +180,12 @@ impl KeyLayer {
                 VK_RWIN => self.remote_win[1] = false,
                 _ => {}
             }
+            if k.down && matches!(k.vk, VK_LWIN | VK_RWIN) {
+                self.shared.note_win_struck();
+            }
+            if k.vk == VK_E && let Some(taken) = self.forwarded_e(k, stale, log_only) {
+                return taken;
+            }
         } else if k.flags & LLKHF_LOWER_IL_INJECTED == 0 {
             match k.vk {
                 VK_LWIN => self.remote_win[0] = k.down,
@@ -212,6 +221,9 @@ impl KeyLayer {
                     }
                     if self.remote_win.contains(&true) {
                         self.remote_keys[slot] = Some(!log_only);
+                        if k.vk == VK_E {
+                            self.own_e = false;
+                        }
                         self.send_mask(log_only);
                         self.shared.post(Posted::WinCombo(combo));
                         return !log_only;
@@ -347,6 +359,43 @@ impl KeyLayer {
         self.note(k, swallow);
         self.shared.set_chord_held(self.chord.is_open_held());
         swallow
+    }
+
+    /// The user's own E while the Windows key that is down was sent by a program. A dock that keeps the Windows key to itself (Skerrin)
+    /// swallows the real one and sends Win and E in their place, once for a hold: E's repeats, and a second E in the same hold, are the
+    /// real key, with a Windows key this layer never saw. They reached Windows, which opened File Explorer.
+    /// `Some(swallow)`: decided here.
+    fn forwarded_e(&mut self, k: &RawKey, stale: bool, log_only: bool) -> Option<bool> {
+        if !k.down {
+            if std::mem::take(&mut self.own_e) {
+                self.remote_keys[0] = None;
+                return None;
+            }
+            return self.remote_keys[0].take();
+        }
+        // (typed before the Windows key came: its release has to reach the program that got the press)
+        if self.own_e {
+            return None;
+        }
+        // (a release of the sent Windows key that got lost must not turn typing into shortcuts)
+        let held = [(VK_LWIN, 0), (VK_RWIN, 1)].into_iter().any(|(vk, i)| self.remote_win[i] && self.probe.as_ref().is_none_or(|p| p.down(vk)));
+        if !held {
+            self.remote_keys[0] = None;
+            self.own_e = true;
+            return None;
+        }
+        if let Some(taken) = self.remote_keys[0] {
+            return Some(taken);
+        }
+        let ours = (self.shared.win_on() && self.shared.combos_on()) || self.shared.win_e_on();
+        let modifier = k.mods.shift() || k.mods.ctrl() || k.flags & LLKHF_ALTDOWN != 0;
+        let take = ours && !modifier && !stale && !self.shared.remote_in_front();
+        self.remote_keys[0] = Some(take && !log_only);
+        if take {
+            self.send_mask(log_only);
+            self.shared.post(Posted::WinCombo(super::machine::Combo::Explorer));
+        }
+        self.remote_keys[0]
     }
 
     /// The clipboard panel's keys (rule 9). `Some(swallow)` when the event is one of its keys and was decided here, `None` otherwise.
@@ -1728,6 +1777,39 @@ mod tests {
         // daemon sends one in place of the key it took, issue 2308; it is still not answered as a chord of ours)
         assert!(r.posted().is_empty());
         assert_eq!(r.mask.sent(), 0);
+    }
+
+    #[test]
+    fn win_e_behind_a_dock_that_sends_the_windows_key_is_taken_every_time_in_a_hold() {
+        use crate::winkey::machine::Combo::Explorer;
+        for seen_first in [false, true] {
+            let probe = Arc::new(crate::winkey::fakes::FakeProbe::default());
+            let mut r = rig_probing(false, false, false, Some(probe.clone()));
+            r.shared.set_win_e(true);
+            for _ in 0..2 {
+                // (this hook before the dock's: it sees the real keys the dock takes)
+                if seen_first {
+                    r.win_down(VK_LWIN);
+                    assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the dock sends its own in its place");
+                }
+                assert!(!r.feed.push_raw(VK_LWIN, 0, LLKHF_INJECTED, true));
+                probe.set(VK_LWIN, true);
+                assert!(r.feed.push_raw(KEY_E, SCAN_E, LLKHF_INJECTED, true));
+                assert_eq!(r.posted(), vec![Posted::WinCombo(Explorer)]);
+                // held: its repeats open nothing, here or in Windows
+                assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true) && r.feed.push_raw(KEY_E, SCAN_E, 0, true));
+                assert!(r.posted().is_empty());
+                assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false));
+                // a second E with the Windows key still down
+                assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true) && r.feed.push_raw(KEY_E, SCAN_E, 0, false));
+                assert_eq!(r.posted(), vec![Posted::WinCombo(Explorer)]);
+                r.win_up(VK_LWIN);
+                probe.set(VK_LWIN, false);
+                // and typing is typing
+                assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, true) && !r.feed.push_raw(KEY_E, SCAN_E, 0, false));
+                assert!(r.posted().is_empty());
+            }
+        }
     }
 
     #[test]

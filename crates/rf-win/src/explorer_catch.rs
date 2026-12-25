@@ -6,8 +6,9 @@
 //! that decides the default is asked; the only thing rustyfiles can do is notice the window that appears.
 //!
 //! HOW. A WinEvent hook (out of context, no code in Explorer) reports every window shown; a top-level `CabinetWClass` window not
-//! seen before is looked at a moment later (its view has to be there), through the shell's list of its windows. A window whose
-//! folder is no file-system folder (This PC, Control Panel) is left alone, and so is every window shown while rustyfiles itself
+//! seen before is looked at a moment later (its view has to be there), through the shell's list of its windows. Explorer's first page
+//! (Home, This PC) is taken over only while rustyfiles is the default file manager: it is what Windows' own Win+E opens. Any other
+//! place that is no file-system folder (Control Panel) is left alone, and so is every window shown while rustyfiles itself
 //! is opening Explorer ([`quiet_for`]).
 
 use std::collections::HashSet;
@@ -20,7 +21,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_SHOW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetMessageW, GetWindowLongPtrW, KillTimer, LWA_ALPHA, MSG, OBJID_WINDOW,
+    DispatchMessageW, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetMessageW,
+    GetWindowLongPtrW, IsWindowVisible, KillTimer, LWA_ALPHA, MSG, OBJID_WINDOW,
     PostMessageW, SW_HIDE, SW_SHOW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_TIMER, WS_EX_LAYERED,
 };
@@ -101,8 +103,12 @@ thread_local! {
     static VEILED: std::cell::RefCell<Vec<(isize, Option<isize>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, hwnd: HWND, id_object: i32, id_child: i32, _: u32, _: u32) {
+unsafe extern "system" fn on_show(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, id_child: i32, _: u32, _: u32) {
     if id_object != OBJID_WINDOW.0 || id_child != 0 || hwnd.is_invalid() || !ON.load(Ordering::Relaxed) {
+        return;
+    }
+    if event != EVENT_OBJECT_SHOW {
+        gone(hwnd.0 as isize, event == EVENT_OBJECT_HIDE);
         return;
     }
     // top-level Explorer frames only
@@ -114,6 +120,7 @@ unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, hwnd: HWND, id_objec
         return;
     }
     if quiet_now() {
+        unveil(hwnd, None);
         return;
     }
     // Out of sight at once, while it is read (issue 781: it was seen for about 750 ms before it closed). Made fully see-through,
@@ -122,6 +129,38 @@ unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, hwnd: HWND, id_objec
     let veil = veil(hwnd);
     VEILED.with(|v| v.borrow_mut().push((key, veil)));
     WAITING.with(|w| w.borrow_mut().push((key, Instant::now())));
+}
+
+/// An Explorer window was hidden or destroyed. Windows 11 keeps a closed window, hidden, and shows the same one at the next opening:
+/// it is a new window then. (Remembered as seen, every window after the first came up in Explorer.)
+fn gone(key: isize, hidden: bool) {
+    // (one that is waiting to be read may have been hidden by us)
+    if !SEEN.with(|s| s.borrow().contains(&key)) || WAITING.with(|w| w.borrow().iter().any(|(k, _)| *k == key)) {
+        return;
+    }
+    SEEN.with(|s| s.borrow_mut().remove(&key));
+    let veiled = VEILED.with(|v| {
+        let mut v = v.borrow_mut();
+        let at = v.iter().position(|(k, _)| *k == key);
+        at.map(|i| v.remove(i).1)
+    });
+    // taken over and closed: visible again for whoever is shown it next
+    if hidden && let Some(ex) = veiled {
+        unveil(HWND(key as *mut _), ex);
+    }
+}
+
+/// Takes the see-through off a window; `ex`: its extended style from before, if it is known.
+fn unveil(hwnd: HWND, ex: Option<isize>) {
+    unsafe {
+        if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize == 0 {
+            return;
+        }
+        let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 255, LWA_ALPHA);
+        if let Some(ex) = ex.filter(|ex| ex & WS_EX_LAYERED.0 as isize == 0) {
+            let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        }
+    }
 }
 
 /// Makes an Explorer window fully see-through (it stays shown, active and in its place); its extended style before, or `None`
@@ -152,9 +191,10 @@ fn give_back(key: isize) {
     unsafe {
         match how {
             Some(Some(ex)) => {
-                let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 255, LWA_ALPHA);
-                if ex & WS_EX_LAYERED.0 as isize == 0 {
-                    let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+                unveil(hwnd, Some(ex));
+                // (closed while it was read)
+                if !IsWindowVisible(hwnd).as_bool() {
+                    SEEN.with(|s| s.borrow_mut().remove(&key));
                 }
             }
             _ => {
@@ -167,7 +207,7 @@ fn give_back(key: isize) {
 fn run() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let hook = unsafe {
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
+        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
     };
     if hook.is_invalid() {
         log::warn!("explorer catch: the window hook could not be set");
@@ -201,9 +241,15 @@ fn look_at_waiting() {
         }
         let hwnd = HWND(key as *mut _);
         use crate::look::target::ExplorerPlace;
-        let done = match crate::look::target::explorer_place_now(key) {
+        let place = match crate::look::target::explorer_place_now(key) {
+            ExplorerPlace::Home if crate::default_fm::is_enabled(crate::default_fm::CLASSES) => {
+                ExplorerPlace::Folder(Caught { folder: PathBuf::from("shell:MyComputerFolder"), selected: None })
+            }
+            place => place,
+        };
+        let done = match place {
+            // (its veil comes off when it is hidden: `gone`)
             ExplorerPlace::Folder(c) => {
-                VEILED.with(|v| v.borrow_mut().retain(|(k, _)| *k != key));
                 let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
                 log::info!("explorer catch: took over {:?}", c.folder);
                 if let Ok(h) = HANDLER.lock()
@@ -213,8 +259,8 @@ fn look_at_waiting() {
                 }
                 true
             }
-            // no file-system folder (This PC, Control Panel): left alone, and seen again at once
-            ExplorerPlace::Elsewhere => {
+            // no file-system folder (Control Panel): left alone, and seen again at once
+            ExplorerPlace::Elsewhere | ExplorerPlace::Home => {
                 give_back(key);
                 true
             }
@@ -256,6 +302,21 @@ mod tests {
         assert_eq!(quiet_until_in(" 1797838378000\n"), 1797838378000);
         assert_eq!(quiet_until_in(""), 0);
         assert_eq!(quiet_until_in("soon"), 0);
+    }
+
+    #[test]
+    fn a_window_explorer_hides_and_shows_again_is_a_new_one() {
+        let seen = |k: isize| SEEN.with(|s| s.borrow_mut().insert(k));
+        assert!(seen(7) && !seen(7));
+        // hidden by us while it is read: still the same one
+        WAITING.with(|w| w.borrow_mut().push((7, Instant::now())));
+        gone(7, true);
+        assert!(!seen(7));
+        // read, taken over and closed
+        WAITING.with(|w| w.borrow_mut().clear());
+        VEILED.with(|v| v.borrow_mut().push((7, None)));
+        gone(7, false);
+        assert!(seen(7) && VEILED.with(|v| v.borrow().is_empty()));
     }
 
     #[test]

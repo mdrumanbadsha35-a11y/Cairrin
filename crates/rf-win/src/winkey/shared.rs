@@ -146,6 +146,8 @@ pub struct Shared {
     /// How many events the layer's own hook has been called for, across the layer's lifetime: counted by the callback, read against
     /// the canary's count at the beats (a count that only grows; see `service.rs`'s fourth check).
     hook_events: AtomicU64,
+    /// When the user's own Windows key last went down or repeated (the clock's reading; 0: never).
+    win_struck: AtomicU64,
     queue: Queue,
     /// The thread that reads the queue; woken by every post.
     waker: OnceLock<Thread>,
@@ -180,6 +182,7 @@ impl Shared {
             chord_held: AtomicBool::new(false),
             mask_failed: AtomicU32::new(0),
             hook_events: AtomicU64::new(0),
+            win_struck: AtomicU64::new(0),
             queue: Queue::new(),
             waker: OnceLock::new(),
         }
@@ -528,6 +531,14 @@ impl Shared {
     /// The hook callback was called: one more event it saw. Called on the hook thread, once per event.
     pub fn note_hook_called(&self) {
         self.hook_events.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn note_win_struck(&self) {
+        self.win_struck.store(self.clock.now_ms(), Ordering::Relaxed);
+    }
+
+    pub fn win_struck(&self) -> u64 {
+        self.win_struck.load(Ordering::Relaxed)
     }
 
     /// How many events the layer's own hook has been called for, across the layer's lifetime.
