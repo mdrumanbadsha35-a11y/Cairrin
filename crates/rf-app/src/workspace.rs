@@ -2071,6 +2071,10 @@ fn launch_window_start(msg: &str, has_browser_window: bool, loc: Location, prefs
         // Clicking This PC asks for the same place by another name (issue 3333): the saved tabs come back and the
         // clicked place is the tab in front, instead of the last tab standing in for it.
         if (msg.trim() == WIN_E_ARG || loc == Location::this_pc() && !msg.starts_with(SELECT_PREFIX)) && can_restore_win_e_session(prefs) {
+            // (the tab one was on comes back, without a Home tab in front of it: Win+E goes on where one left off)
+            if prefs.reuse_window_on_launch && names_no_folder_for(msg, prefs.this_pc_opens_home) {
+                return WindowStart::Default;
+            }
             return WindowStart::RestoreAndAdd(loc);
         }
     }
@@ -13506,6 +13510,11 @@ mod launch_tests {
         let mut prefs = Settings::default();
         prefs.run_in_background = true;
         prefs.session_tabs.push(r"C:\Saved".into());
+        // the tab one was on; and one that shows a place asked for by name where This PC is a place of its own
+        assert_eq!(launch_window_start(WIN_E_ARG, false, target.clone(), &prefs), WindowStart::Default);
+        prefs.this_pc_opens_home = false;
+        assert_eq!(launch_window_start(WIN_E_PLACE, false, target.clone(), &prefs), WindowStart::RestoreAndAdd(target.clone()));
+        prefs.reuse_window_on_launch = false;
         assert_eq!(launch_window_start(WIN_E_ARG, false, target.clone(), &prefs), WindowStart::RestoreAndAdd(target.clone()));
         assert_eq!(launch_window_start(WIN_E_ARG, true, target.clone(), &prefs), WindowStart::At(target.clone()));
         // This PC clicked by its own name (issue 3333): the same place Win+E asks for, so the saved tabs come

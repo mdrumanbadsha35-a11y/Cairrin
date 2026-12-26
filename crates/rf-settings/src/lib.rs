@@ -1505,9 +1505,9 @@ pub struct Settings {
     /// A folder opened from outside (Win+E, the desktop, another program) gets a window of its own instead of a tab in the newest
     /// window (issue 77). Off by default.
     pub launch_in_new_window: bool,
-    /// Starting rustyfiles again with no folder to open (the Start menu, a shortcut, rustyfiles.exe) only brings the window that is
-    /// already open to the front, restored if it was minimised, instead of adding a Home tab to it. A new window is made by New
-    /// window (Ctrl+N, the menu, the tray). Off by default.
+    /// Starting Cairrin again with no folder to open (Win+E, the Start menu, a shortcut, cairrin.exe) only brings the window that is
+    /// already open to the front, restored if it was minimised, instead of adding a Home tab to it; with no window open the last
+    /// session's tabs come back as they were left. A new window is made by New window (Ctrl+N, the menu, the tray). On by default.
     pub reuse_window_on_launch: bool,
     /// A saved session opened from the tab menu takes the place of this window's tabs (they can be reopened, Ctrl+Shift+T) instead of
     /// opening a new window (issue 41). Off by default.
@@ -2598,7 +2598,7 @@ impl Default for Settings {
             pages_in_new_tab: false,
             item_hover_details: true,
             launch_in_new_window: false,
-            reuse_window_on_launch: false,
+            reuse_window_on_launch: true,
             sessions_in_this_window: false,
             dual_pane_new_tabs: false,
             reveal_single_pane: false,

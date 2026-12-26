@@ -1666,12 +1666,12 @@ dock_own_notifications = 3
 
     /// Total Commander's keys change what F5 and F6 do: off until the user turns them on, and kept once on.
     #[test]
-    fn reuse_window_on_launch_default_off_and_round_trips() {
-        assert!(!Settings::default().reuse_window_on_launch);
+    fn reuse_window_on_launch_default_on_and_round_trips() {
+        assert!(Settings::default().reuse_window_on_launch);
         let older = Settings::parse_lenient("theme = \"dark\"\n").unwrap();
-        assert!(!older.reuse_window_on_launch);
-        let custom = Settings { reuse_window_on_launch: true, ..Default::default() };
-        assert!(Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().reuse_window_on_launch);
+        assert!(older.reuse_window_on_launch);
+        let custom = Settings { reuse_window_on_launch: false, ..Default::default() };
+        assert!(!Settings::parse_lenient(&toml::to_string_pretty(&custom).unwrap()).unwrap().reuse_window_on_launch);
     }
     fn tc_confirm_ops_default_off_and_round_trips() {
         assert!(!Settings::default().tc_confirm_ops);

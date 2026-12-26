@@ -1698,7 +1698,10 @@ pub fn main() {
             None => {
                 installer::count_start(cx);
                 start_mark("opening the window");
-                let start = if win_e {
+                let start = if win_e && cx.global::<settings::Settings>().reuse_window_on_launch && workspace::can_restore_win_e_session(cx.global::<settings::Settings>()) {
+                    // (the last session's tabs, as `launch_window_start` has it while Cairrin runs in the background)
+                    None
+                } else if win_e {
                     workspace::win_e_folder(workspace::WIN_E_ARG, cx.global::<settings::Settings>()).or(start)
                 } else if explicit_this_pc {
                     start
