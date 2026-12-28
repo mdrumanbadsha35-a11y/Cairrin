@@ -73,6 +73,13 @@ fn hexa(c: u32, a: f32) -> Hsla {
     h
 }
 
+/// The colour of warnings and of deleting beside a palette that glows in `accent`: `danger`, or amber where the accent is itself a red
+/// (a red light under the pointer would look like a warning, and a warning like the light).
+fn danger_beside(accent: Hsla, danger: Hsla) -> Hsla {
+    let red = accent.s > 0.35 && (accent.h < 0.06 || accent.h > 0.92);
+    if red { hex(0xFFB84D) } else { danger }
+}
+
 /// Windows' accent palette as last read (`None`: not read yet). Read again when Windows says it changed ([`follow_system_accent`]).
 static WINDOWS_ACCENT: std::sync::Mutex<Option<Option<rf_win::accent::AccentPalette>>> = std::sync::Mutex::new(None);
 
@@ -186,9 +193,12 @@ impl Palette {
         }
     }
 
-    /// Pure black for OLED screens (issue 45): the dark palette with every surface black and opaque, the text white, and the lines
-    /// and fills just bright enough to be seen on black.
+    /// Pure black for OLED screens (issue 45), where what is lit means something: every surface is black and opaque, no lines are drawn
+    /// between the parts of the window, and the light under the pointer and what is chosen glow in the accent colour. The text is a
+    /// little under white: full white on black has a halo in a dark room.
     pub fn black() -> Self {
+        let dark = Self::dark();
+        let glow = |a: f32| Hsla { a, ..dark.accent };
         Self {
             window_bg: hex(0x000000),
             titlebar_bg: hexa(0x000000, 0.0),
@@ -203,18 +213,39 @@ impl Palette {
             black: true,
             bar_bg: hexa(0x000000, 0.0),
             tile_bg: hexa(0xFFFFFF, 0.04),
-            tile_hover: hexa(0xFFFFFF, 0.08),
-            border: hexa(0xFFFFFF, 0.14),
-            divider: hexa(0xFFFFFF, 0.12),
-            text: hex(0xFFFFFF),
-            text_secondary: hexa(0xFFFFFF, 0.72),
-            text_tertiary: hexa(0xFFFFFF, 0.50),
-            hover: hexa(0xFFFFFF, 0.08),
-            pressed: hexa(0xFFFFFF, 0.12),
-            selection: hexa(0xFFFFFF, 0.11),
-            tab_active: hexa(0xFFFFFF, 0.08),
-            ..Self::dark()
+            tile_hover: glow(0.13),
+            // (menus, dialogs and text boxes keep a thin edge: black on black they had none)
+            border: hexa(0xFFFFFF, 0.12),
+            divider: hexa(0xFFFFFF, 0.08),
+            text: hexa(0xFFFFFF, 0.90),
+            text_secondary: hexa(0xFFFFFF, 0.66),
+            text_tertiary: hexa(0xFFFFFF, 0.48),
+            hover: glow(0.14),
+            pressed: glow(0.20),
+            selection: glow(0.25),
+            selection_border: glow(0.0),
+            tab_active: glow(0.0),
+            danger: danger_beside(dark.accent, dark.danger),
+            ..dark
         }
+    }
+
+    /// The palette of the window's own parts: on black no line divides them.
+    pub fn unlined(mut self) -> Self {
+        if self.black {
+            self.divider.a = 0.;
+        }
+        self
+    }
+
+    /// The edge round the files and round the path: none on black.
+    pub fn frame(&self) -> Hsla {
+        if self.black { Hsla { a: 0., ..self.border } } else { self.border }
+    }
+
+    /// The name of the tab one is on: it glows on black, where nothing is filled behind it.
+    pub fn tab_text(&self) -> Hsla {
+        if self.black { self.accent } else { self.text }
     }
 
     pub fn dark() -> Self {
@@ -791,6 +822,26 @@ mod tests {
             assert_eq!(fallback.a, if p.dark { 0.82 } else { 0.86 });
             let expected = if p.dark { hex(0x1C1C1E) } else { hex(0xF5F5F7) };
             assert!((fallback.l - expected.l).abs() < 0.0001 && (fallback.s - expected.s).abs() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn black_glows_in_the_accent_and_a_warning_does_not_look_like_the_light() {
+        use super::danger_beside;
+        let p = Palette::black();
+        for c in [p.hover, p.pressed, p.selection] {
+            assert!((c.h, c.s, c.l) == (p.accent.h, p.accent.s, p.accent.l) && c.a > 0.1);
+        }
+        assert!(p.hover.a < p.pressed.a && p.pressed.a < p.selection.a);
+        assert!(p.unlined().divider.a == 0. && p.frame().a == 0. && p.border.a > 0. && p.tab_text() == p.accent);
+        let dark = Palette::dark();
+        assert!(dark.unlined().divider == dark.divider && dark.frame() == dark.border && dark.tab_text() == dark.text);
+        let danger = hex(0xFF99A4);
+        assert_eq!(danger_beside(hex(0x60CDFF), danger), danger);
+        assert_eq!(danger_beside(hex(0x9A9A9A), danger), danger, "a grey is no red");
+        for red in [0xFF645E, 0xFF1024] {
+            let amber = danger_beside(hex(red), danger);
+            assert!(amber.h > 0.08 && amber.h < 0.15);
         }
     }
 

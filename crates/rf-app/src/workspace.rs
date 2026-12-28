@@ -5834,7 +5834,7 @@ impl Workspace {
                     })
                     // the active tab names its colour too: an inherited one is the platform's default, white on Linux (the title
                     // of the active tab was not seen there)
-                    .when(active, |d| d.text_color(p.text))
+                    .when(active, |d| d.text_color(p.tab_text()))
                     // the reach strip above the tab shares this group so hovering the top edge fills the tab too (issue 4216)
                     .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)).group_hover("tab", |s| s.bg(p.hover)))
                     // the ring of Tab's round on the tab bar: laid over the tab, not a border of it, so nothing in it moves
@@ -6447,7 +6447,7 @@ impl Workspace {
             .text_sm()
             .when(collapsed, |d| d.justify_center())
             .when(!collapsed, |d| d.px_2().gap_2())
-            .when(active, |d| d.bg(p.tab_active))
+            .when(active, |d| d.bg(p.tab_active).text_color(p.tab_text()))
             .when(!active, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
             .child(match shell_tab_icon {
                 // an animated pack icon plays only with an element id (scoped to this tab's id)
@@ -7649,7 +7649,7 @@ impl Workspace {
                 if cx.global::<crate::settings::Settings>().accent_address_bar { theme::wash(base, p.accent, theme::accent_wash_amount(p)) } else { base }
             })
             .border_1()
-            .border_color(if focused { p.accent } else { p.border })
+            .border_color(if focused { p.accent } else { p.frame() })
             .relative()
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if this.search_mode && ev.keystroke.key == "escape" {
@@ -11944,7 +11944,7 @@ impl Render for Workspace {
         } else if window.focused(cx).is_none() && !self.tabs.is_empty() {
             self.focus_active(window, cx);
         }
-        let p = Palette::for_window(window);
+        let p = Palette::for_window(window).unlined();
         // (the Open / Save window is matte, see `Palette::matte`, unless the material is Mica: Mica shows the wallpaper's colour, never
         // the program the window opens over, and a user missed it there, issue 226)
         // (or when the user wants the window's own material there too, HyperGlass included: Settings › Advanced)
@@ -12994,9 +12994,9 @@ impl Render for Workspace {
                             .flex_col()
                             // (compact: no margin and no round corners at the right and the bottom, only the edges that face the
                             // sidebar and the bars)
-                            .when(!windows_theme && !compact, |d| d.mr_2().rounded(theme::RADIUS).border_1().border_color(p.border))
+                            .when(!windows_theme && !compact, |d| d.mr_2().rounded(theme::RADIUS).border_1().border_color(p.frame()))
                             .when(left_inset > 0., |d| d.ml_2())
-                            .when(!windows_theme && compact, |d| d.rounded_tl(theme::RADIUS).border_l_1().border_t_1().border_color(p.border))
+                            .when(!windows_theme && compact, |d| d.rounded_tl(theme::RADIUS).border_l_1().border_t_1().border_color(p.frame()))
                             .children(content_commandbar)
                             .children(filter_strip)
                             // (in the Open / Save dialog, a click in the list is the user's own pick: PickSession::touched)
