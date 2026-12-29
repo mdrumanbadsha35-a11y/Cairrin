@@ -1,0 +1,14 @@
+Cairrin, a file explorer for Windows 11 (64-bit)
+
+Install
+1. Extract this zip: right-click it and choose Extract All.
+2. Open the extracted folder and double-click "Install Cairrin".
+3. Windows may say it protected your PC, because Cairrin is not signed.
+   Choose More info, then Run anyway, only if you got this file from someone you trust.
+
+No administrator rights are needed. Cairrin is then in the Start menu.
+To open folders and Win+E with it, choose that in Cairrin's Settings, General.
+
+Remove: first switch back to Explorer in Settings, General. Then double-click "Uninstall Cairrin".
+
+Cairrin is based on rustyfiles by Ozer Guzel (gelenmedya), MIT licence. See LICENSE.txt.

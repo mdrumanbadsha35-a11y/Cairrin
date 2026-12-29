@@ -33,6 +33,11 @@ $desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "cairrin.lnk"
 if ($Uninstall) {
     Get-Process cairrin, directlook -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dest\*" } | Stop-Process
     Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "Cairrin DirectLook" -ErrorAction SilentlyContinue
+    # the start with Windows (Settings > General): the entry and the sign-in task, only while they start this copy
+    $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    if ((Get-ItemProperty $run -ErrorAction SilentlyContinue).cairrin -like "*$dest\*") { Remove-ItemProperty $run -Name "cairrin" }
+    Get-ScheduledTask -TaskName "Cairrin start ($env:USERNAME)" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Actions.Execute -like "$dest\*" } | Unregister-ScheduledTask -Confirm:$false
     # default file manager: only our own overrides (folders must keep opening after uninstall)
     $open = (Get-ItemProperty "$classes\Folder\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
     if ($open -like "*cairrin*") { $fmKeys | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue } }
