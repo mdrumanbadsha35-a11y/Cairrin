@@ -12259,7 +12259,7 @@ impl Render for Workspace {
             .flatten();
         let status = self.render_statusbar(&p, strip_bar_w, handle, cx);
         let picker_footer = self.picker.clone().map(|pk| crate::picker::footer(self, &pk, &p, window, cx));
-        let star_strip = (self.picker.is_none() && crate::installer::REPO.is_some() && crate::installer::star_due(cx.global::<crate::settings::Settings>())).then(|| {
+        let star_strip = (self.picker.is_none() && crate::installer::ASKS_FOR_A_STAR && crate::installer::star_due(cx.global::<crate::settings::Settings>())).then(|| {
             let action = |id: &'static str, label: &'static str, star: bool| {
                 div()
                     .id(id)

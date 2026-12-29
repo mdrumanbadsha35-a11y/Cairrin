@@ -18,7 +18,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json";
+/// The list to offer add-ons from. Cairrin has none: the add-ons of rustyfiles are docks, islands and other programs beside a file
+/// explorer, and their list is in other hands. (With `RUSTYFILES_ADDONS_MANIFEST` a list can still be tried.)
+fn manifest_source() -> Option<String> {
+    std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty())
+}
+
+/// Whether there is a list of add-ons at all. Without one the store's page shows the themes alone.
+pub fn offered() -> bool {
+    manifest_source().is_some()
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
@@ -588,7 +597,7 @@ fn proxy_url(server: &str) -> Option<String> {
 
 /// Reads the list (blocking: call it off the UI thread).
 pub fn fetch_manifest() -> Result<Manifest, String> {
-    let from = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
+    let Some(from) = manifest_source() else { return Ok(Manifest { addons: Vec::new() }) };
     serde_json::from_slice(&read_source(&from)?).map_err(|e| e.to_string())
 }
 
@@ -1168,7 +1177,7 @@ mod tests {
         assert_eq!(m.addons[2].author.as_deref(), Some("chip"));
         assert!(m.addons[0].author.is_none());
         // the real list says so for each of ours
-        let real: Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let real: Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/addons.json")).unwrap()).unwrap();
         // (a community add-on says "community" and names its author)
         assert!(real.addons.iter().all(|a| a.by.as_deref() == Some("rustyfiles") || a.by.as_deref().is_some_and(|b| b.eq_ignore_ascii_case("community") && a.author.is_some())));
     }
@@ -1458,7 +1467,7 @@ mod tests {
         let config = tmp.join("cfg/rclone/rclone.conf");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
         std::fs::write(&config, b"[work]\ntype = memory\n").unwrap();
-        let list: Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let list: Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/addons.json")).unwrap()).unwrap();
         let mut info = list.addons.into_iter().find(|i| i.id == "hyperdrive").unwrap();
         let folder = tmp.join("hyperdrive-package");
         std::fs::create_dir(&folder).unwrap();

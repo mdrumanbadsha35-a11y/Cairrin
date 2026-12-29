@@ -179,7 +179,8 @@ pub mod update_splash {
 pub mod installer {
     use gpui::*;
     pub const APP_ID: &str = "com.cairrin.linux";
-    pub const REPO: Option<&str> = None;
+    pub const REPO: Option<&str> = Some("https://github.com/mdrumanbadsha35-a11y/Cairrin");
+    pub const ASKS_FOR_A_STAR: bool = false;
     pub const IMPORTANT_MARK: &str = "<!-- Cairrin: important -->";
     pub fn window_app_id() -> &'static str { APP_ID }
 

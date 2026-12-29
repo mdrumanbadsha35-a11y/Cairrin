@@ -2042,6 +2042,10 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         }
         return out;
     }
+    if !addons::offered() {
+        let cols = columns(cx);
+        return themes_section(p, cols, cx);
+    }
     if state(cx).manifest.is_none() {
         load(cx);
     }
@@ -2213,7 +2217,7 @@ mod tests {
 
     #[test]
     fn hyperdrive_has_a_pinned_windows_package_for_each_processor() {
-        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/addons.json")).unwrap()).unwrap();
         let info = list.addons.iter().find(|i| i.id == "hyperdrive").unwrap();
         assert_eq!(info.name, "hyperdrive");
         assert_eq!(info.license, "MIT");
@@ -2238,7 +2242,7 @@ mod tests {
 
     #[test]
     fn every_listed_add_on_names_a_logo_and_the_ones_with_settings_have_the_button() {
-        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/addons.json")).unwrap()).unwrap();
         for a in &list.addons {
             assert!(a.icon.as_deref().is_some_and(|u| u.starts_with("https://")), "{} has no logo", a.id);
         }
@@ -2288,7 +2292,7 @@ mod tests {
     /// The add-ons' search: every typed word has to be in what the page says about the add-on, in any case; nothing typed shows all.
     #[test]
     fn the_add_on_search_finds_by_name_maker_and_what_it_does() {
-        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/addons.json")).unwrap()).unwrap();
         let words = |a: &crate::addons::AddonInfo| format!("{} {} {} {}", a.name, a.id, a.author.as_deref().unwrap_or(""), a.summary.as_deref().unwrap_or(""));
         let ids = |q: &str| matching_addons(&list.addons, q, words).into_iter().map(|i| list.addons[i].id.clone()).collect::<Vec<_>>();
         assert_eq!(ids("").len(), list.addons.len());

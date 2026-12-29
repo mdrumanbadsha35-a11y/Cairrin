@@ -134,7 +134,7 @@ pub static SUBS: [SubInfo; 39] = [
     s(Sub::LookWindow, Cat::Search, L::Eye, "DirectLook", "DirectLook'u açma, penceresi ve davranışı", true),
     s(Sub::LookContent, Cat::Search, L::FileText, "DirectLook içeriği", "Resim zemini, videolar, metin", true),
     s(Sub::LookTypes, Cat::Search, L::FileType, "Önizlenecek dosyalar", "Hangi dosyaların önizleneceği", true),
-    s(Sub::Addons, Cat::Advanced, L::Package, "Eklenti mağazası", "Eklentileri ve temaları kurma, kaldırma", true),
+    s(Sub::Addons, Cat::Advanced, L::Package, "Temalar", "Temaları kurma, kaldırma", true),
     s(Sub::Ferry, Cat::Advanced, L::Send, "Ferry", "Yakındaki cihazlara dosya gönderme", true),
     s(Sub::Organizer, Cat::Advanced, L::WandSparkles, "Dosya düzenleyici", "Klasörleri kurallarla düzenleme", true),
     s(Sub::Aliases, Cat::Advanced, L::Bookmark, "Takma adlar", "Klasörlere kısa adlar", true),

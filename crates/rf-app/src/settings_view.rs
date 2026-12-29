@@ -58,7 +58,7 @@ const PAGES: [(Page, L, &str); 14] = [
     (Page::Look, L::Eye, "DirectLook"),
     (Page::Search, L::Search, "HyperSearch"),
     (Page::Ferry, L::Send, "Ferry"),
-    (Page::Addons, L::Package, "Eklenti mağazası"),
+    (Page::Addons, L::Package, "Temalar"),
     (Page::Advanced, L::Wrench, "Gelişmiş"),
     (Page::Organizer, L::WandSparkles, "Dosya düzenleyici"),
     (Page::About, L::Info, "Hakkında"),

@@ -714,6 +714,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Eklenti listesi okunuyor…", "Reading the list of add-ons…"),
     ("Eklenti listesi okunamadı", "The list of add-ons could not be read"),
     ("Eklenti mağazası", "Add-on store"),
+    ("Temaları kurma, kaldırma", "Installing and removing themes"),
     ("Eklentileri ve temaları kurma, kaldırma", "Installing and removing add-ons and themes"),
     ("Kurulu", "Installed"),
     ("Bu eklentiyi Cairrin değil, yazarı yapıyor. İndirilen dosya listedeki sürümle karşılaştırılır; ama eklenti her program gibi sizin yetkilerinizle çalışır. Yalnızca yazarına güveniyorsanız kurun.", "This add-on is made by its author, not by Cairrin. The downloaded file is checked against the version in the list, but the add-on runs with your rights, like any program. Install it only if you trust its author."),

@@ -12,10 +12,12 @@ use velopack::sources::{GithubSource, UpdateSource};
 use velopack::{VelopackAsset, VelopackAssetFeed};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
-/// Cairrin's own repository on GitHub ("https://github.com/<owner>/<name>"), once it has one with releases. While this is `None` nothing
+/// Cairrin's own repository on GitHub ("https://github.com/<owner>/<name>"). While this is `None` nothing
 /// is asked of any server for updates, and the links that belong to a repository (star, report a bug, releases) are not shown.
 /// It must never name the repository of rustyfiles, which Cairrin is made from: an update from there would put rustyfiles in its place.
-pub const REPO: Option<&str> = None;
+pub const REPO: Option<&str> = Some("https://github.com/mdrumanbadsha35-a11y/Cairrin");
+/// Whether a window asks for a star on GitHub after some weeks of use. Cairrin does not; the link in About is there for who wants it.
+pub const ASKS_FOR_A_STAR: bool = false;
 /// AppUserModelID of the installed app (Velopack names shortcuts "velopack.<pack id>").
 pub const APP_ID: &str = "velopack.cairrin";
 
