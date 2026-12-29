@@ -1,32 +1,21 @@
-# Privacy policy
+# Privacy
 
-rustyfiles has no telemetry, no analytics, no crash reporting and no accounts. It does not collect, store or send any information about
-you, your files or how you use it.
+Cairrin has no telemetry, no analytics, no crash reports and no accounts. It does not collect or send anything about you, your files
+or how you use it.
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person
-installing or operating it. The connections it can make are listed here, each with what starts it and how to turn it off.
+These are the connections it can make, and what starts each one:
 
-| Connection | When | What is sent | How to turn it off |
-|---|---|---|---|
-| **Updates** from GitHub (`api.github.com`, `github.com`) | Every two hours, only while Settings › About › "Download updates automatically" is on, and when you press "Check for updates" | An ordinary request for the list of releases, then the download of the new version | Turn "Download updates automatically" off. The Microsoft Store edition asks the Store instead, and the Store installs the update |
-| **Add-on catalogue** from GitHub (`raw.githubusercontent.com`) | When you open Settings › Add-ons, and when you install an add-on | An ordinary request for the catalogue file and the add-on's download | Do not open the Add-ons page |
-| **Weather in the Dock** from Open-Meteo (`api.open-meteo.com`, `geocoding-api.open-meteo.com`) | Only when the experimental Dock is on AND you typed a city, or turned on "Use my location" (both off by default); every 30 minutes | The city you typed, or your position rounded to about a kilometre | Leave the city empty and "Use my location" off |
-| **Web search** in HyperSearch | Only when you pick "Search the web" | Your search text, to the search engine you chose, in your browser | Do not pick a web result |
-| **Ferry** (files to your other computers) | Only when you turn Ferry on (off by default) | Device discovery and the files you send, on your local network only, directly between your devices | Leave Ferry off |
-| **Links** (GitHub, the website, Discord, donations, the speed test's share link) | Only when you click them | Your browser opens the page | Do not click them |
+| Connection | When | What is sent |
+|---|---|---|
+| **Themes** from GitHub (`raw.githubusercontent.com`) | When you open Settings, Themes, and when you install a theme | An ordinary request for the list or the theme |
+| **Updates** from GitHub (`api.github.com`, `github.com`) | Only in a copy that can update itself. The zip from the releases page cannot, and does not ask | An ordinary request for the list of releases |
+| **Web search** | Only when you pick "Search the web" | The words you typed, to the search engine you chose, in your browser |
+| **Ferry** (files to your other devices) | Only when you turn Ferry on (it is off at first) | Your device's name and the files you send, directly between your devices on your own network |
+| **Links** | Only when you click them | Your browser opens the page |
 
-Network folders, FTP servers and phones you open are reached because you opened them, with the credentials you gave Windows or the app.
+As with any website, these services see your internet address. Network folders, servers and phones are reached when you open them.
 
-## Third parties
+Your settings are in `%APPDATA%\cairrin`, and what Cairrin remembers to be fast (thumbnails, folder sizes, the search index) in
+`%LOCALAPPDATA%\cairrin`. Both stay on your PC. You can delete them after removing Cairrin.
 
-When one of the connections above is used, that service's own privacy policy applies:
-[GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement),
-[Open-Meteo](https://open-meteo.com/en/terms#privacy), and the search engine you chose in Settings.
-
-## Uninstalling
-
-rustyfiles is removed with Windows Settings › Apps › Installed apps › rustyfiles › Uninstall (or `scoop uninstall rustyfiles` for the
-Scoop copy). Your settings stay in `%APPDATA%\rustyfiles` until you delete that folder. Anything rustyfiles changed in
-Windows on your request (default file manager, Open / Save dialogs, the Dock) is given back when you turn it off in Settings.
-
-Questions: open an issue at https://github.com/gelenmedya/rustyfiles/issues.
+Questions: [open an issue](https://github.com/mdrumanbadsha35-a11y/Cairrin/issues).

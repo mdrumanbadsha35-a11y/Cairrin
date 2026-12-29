@@ -1,6 +1,6 @@
 # Third-party notices
 
-## Inal Sans (embedded in `rustyfiles.exe`)
+## Inal Sans (embedded in `cairrin.exe`)
 
 The interface font is Cal Sans UI 1.500 by Mark Davis (https://github.com/calcom/sans-ui), renamed to Inal Sans,
 converted to TrueType outlines and hinted with ttfautohint. As a Modified Version it stays under the SIL Open Font

@@ -2,7 +2,7 @@
 
 A theme folder can change the interface font, text size, colours and icons of folders and files. Pick one in
 Settings › Appearance › Theme folder; "Open the themes folder" there shows where they live
-(`%APPDATA%\rustyfiles\themes\`, or the portable copy's own folder).
+(`%APPDATA%\cairrin\themes\`, or the portable copy's own folder).
 
 ```
 themes\
@@ -35,7 +35,7 @@ you need, such as Regular and Bold. Only share fonts you have permission to redi
 
 Rustyfiles reads the files in the background and loads matching faces into this process
 only. It does not install them in Windows or add them to the personal font picker.
-The first loaded version of a family stays in memory until exit. Restart rustyfiles
+The first loaded version of a family stays in memory until exit. Restart Cairrin
 after replacing its files or to use another version of the same family.
 Subfolders, links, font collections and unreadable files are skipped. The scan stops
 after 256 directory entries, 64 MiB of font data or 32 matching faces.
@@ -49,9 +49,9 @@ to use both personal settings again.
 
 ## Colours: `theme.toml`
 
-Two tables, `[dark]` and `[light]`, for rustyfiles' dark and light theme (one of them is enough).
+Two tables, `[dark]` and `[light]`, for Cairrin's dark and light theme (one of them is enough).
 Each key is one of the palette's colours, each value `#RRGGBB` or `#RRGGBBAA`. A colour you leave
-out keeps rustyfiles' own.
+out keeps Cairrin's own.
 
 ```toml
 [dark]
@@ -121,7 +121,7 @@ For a thumbnail before installation, the catalogue entry can carry an optional
 small JPEG (up to 64 KiB before encoding). Otherwise the store shows the colour
 strip. Keep the entire catalogue below 8 MiB. Test with a local
 `RUSTYFILES_THEMES_MANIFEST`, separate `RUSTYFILES_CONFIG_DIR` and unique
-`RUSTYFILES_INSTANCE`, then open `rustyfiles --settings=addons`.
+`RUSTYFILES_INSTANCE`, then open `cairrin --settings=addons`.
 
 ## Icons: `icons\`
 
@@ -137,11 +137,3 @@ Papirus come as SVG files that can be copied in and renamed this way.
 
 Freedesktop packs are a separate setting, `Settings › Appearance › Icon theme`. When both are set,
 this theme folder's pictures win and the pack fills what this folder does not define.
-
-## Themes from the community
-
-People share their themes in the theme-sharing channel of the [rustyfiles Discord](https://discord.gg/rustyfiles).
-Each theme goes in its own folder under `themes\` and pick it in Settings › Appearance › Theme folder.
-
-- [Catppuccin](https://discord.com/channels/1568794266015244319/1579612608552636537/1579626855357612043)
-  (unofficial) by chip: every flavour and accent, 56 themes in one zip (the dark flavours come with their light variant: pick the light theme in Settings › Appearance).

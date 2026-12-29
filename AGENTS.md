@@ -1,14 +1,11 @@
-# For AI coding agents working on rustyfiles
+# For AI coding agents working on Cairrin
 
 Short rules for a tool that writes code here (and for the person driving it). The human version is
 [CONTRIBUTING.md](CONTRIBUTING.md); where the two differ, this file is the stricter one.
 
 ## Before you write anything
 
-1. **Work from today's `main` of `gelenmedya/rustyfiles`.** Fixes land every day. In a fork, `origin`
-   is the fork, and its `main` is usually behind, so name the real repository:
-   `git fetch https://github.com/gelenmedya/rustyfiles main && git rebase FETCH_HEAD`.
-   Read the code as it is there, not the released version the issue was written against.
+1. **Work from today's `main` of `mdrumanbadsha35-a11y/Cairrin`.** Read the code as it is there, not as an issue describes it.
 2. **Check that the work is still open.** Read the whole issue, its last comments included, and search
    the open and recently merged pull requests for the same fix (`gh pr list --state all --search "<issue number or words>"`).
    Several pull requests have repeated a fix that was already on `main`.
@@ -50,7 +47,7 @@ Short rules for a tool that writes code here (and for the person driving it). Th
 
 ```
 cargo test -p rf-app -p rf-win -p rf-core
-cargo run -p rf-app --bin rustyfiles -- C:\some\folder
+cargo run -p rf-app --bin cairrin -- C:\some\folder
 ```
 
 - **Try it in a copy with its own settings**, never on the user's real ones:
