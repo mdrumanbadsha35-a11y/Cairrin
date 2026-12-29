@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.png binary
+# (Windows reads a command file with Unix line ends wrongly)
+*.cmd text eol=crlf
